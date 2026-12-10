@@ -116,6 +116,7 @@ Checkpoint: every planned scene has an implementation or an explicit blocker, an
 
 M4 - Selective inspection and repair
 
+- Before any render, run `node scripts/film/audit_frames.mjs --project DIR --timing timing.json` on the composition and fix every finding. Its help owns the checks and the other sampling modes.
 - Run deterministic checks for source/asset presence, dimensions, FPS, duration metadata, caption bounds, scene coverage, renderer errors, and stale outputs. Run `scripts/film/check_film.py` on the latest render of the film or of the changed scenes. It prints the motion metrics and the failures.
 - Inspect changed scenes and their neighboring transitions at delivery size. A scene whose source and timing are byte-identical to the last reviewed version keeps its earlier picture review, with the matching hashes recorded. Check formulas, labels, contrast, visual hierarchy, motion purpose, pronunciation, caption text, and timing against the approved audio.
 - Run the fresh-reviewer pass of M6 on a scene here only when the checks flag it.
