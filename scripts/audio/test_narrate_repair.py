@@ -398,7 +398,9 @@ class RepairTests(unittest.TestCase):
             (root / "timing.json").write_text(json.dumps({"sentences": sents}))
             def checks(timing, wav, asr, unclean, language, **_):
                 return film.asr_differences(timing["sentences"], asr, language), {}
-            with patch.object(film, "audio_checks", side_effect=checks), \
+            info = SimpleNamespace(frames=24000, channels=1)
+            with patch.object(film.sf, "info", return_value=info), \
+                    patch.object(film, "audio_checks", side_effect=checks), \
                     patch.object(film, "report", return_value={"ok": True}) as report, \
                     self.assertRaises(SystemExit) as stopped:
                 film.check_only(root, None)

@@ -35,7 +35,7 @@ def check_mixed_audio(audio, mix, language):
         report = json.loads(report_path.read_text())
     except (subprocess.CalledProcessError, OSError, ValueError) as error:
         raise ValueError(f"resolve the mixed-audio check in {report_path} before rendering ({error})") from error
-    if report.get("flags") or report.get("fallback_words"):
+    if not report.get("ok") or report.get("flags") or report.get("fallback_words"):
         raise ValueError(f"resolve mixed-audio flags in {report_path} before rendering")
 
 
@@ -134,6 +134,8 @@ def main():
         parser.error("--to must not come before --from")
     if args.mix is not None and STEPS.index(args.start) < STEPS.index("render"):
         parser.error("--mix needs --from render or check, because earlier steps change what the mix contains")
+    if args.mix is not None and not args.mix.is_file():
+        raise ValueError(f"mixed master not found: {args.mix}")
     validate_inputs(args)
     audio = (args.audio or args.project / "audio").resolve()
     timing, words = audio / "timing.json", audio / "words.json"

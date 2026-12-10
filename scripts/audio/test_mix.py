@@ -120,7 +120,13 @@ class MixerTests(unittest.TestCase):
         np.testing.assert_array_equal(gain[2000 + fade:2900 - fade], 1)
         ramp = gain[1000 - fade:1001]
         self.assertTrue(np.all(np.diff(ramp) <= 0) and 0 < ramp[fade // 2] < 1)
-        np.testing.assert_array_equal(mix.mute_gain([(5.0, 6.0)], sample_rate, 3000), 1)
+        # Spans starting at or past the end of narration clamp to empty without bleeding a fade into the tail.
+        for past in ([(3.0, 5.0)], [(3.01, 5.0)], [(5.0, 6.0)]):
+            with self.subTest(past=past):
+                np.testing.assert_array_equal(mix.mute_gain(past, sample_rate, 3000), 1)
+        # Overlapping and adjacent spans stay silent continuously with no spike between them.
+        merged = mix.mute_gain([(0.5, 1.0), (1.0, 1.4), (1.2, 1.8)], sample_rate, 3000)
+        np.testing.assert_array_equal(merged[500:1801], 0)
 
     def test_effects_limiter_keeps_the_voice_margin_and_leaves_gaps_alone(self):
         narration, sample_rate = self.speech_fixture()
@@ -137,6 +143,15 @@ class MixerTests(unittest.TestCase):
         quiet = loud * 1e-3
         self.assertIs(mix.limit_effects_under_voice(quiet, narration, speech), quiet)
         self.assertGreaterEqual(mix.sfx_voice_margin(quiet, narration, speech)[0], mix.SFX_VOICE_MARGIN_DB)
+        # Non-frame-multiple length with an impulse on the final speech frame's boundary keeps the full margin.
+        odd_narration = np.concatenate([narration, np.zeros(137)])
+        odd_speech = mix.SpeechAnalysis(odd_narration, sample_rate)
+        last_speech = int(np.flatnonzero(odd_speech.speech_mask)[-1])
+        spike = np.zeros(len(odd_narration))
+        spike[last_speech * odd_speech.frame_samples] = 0.8
+        spike[(last_speech + 1) * odd_speech.frame_samples - 1] = 0.8
+        odd_limited = mix.limit_effects_under_voice(spike, odd_narration, odd_speech)
+        self.assertGreaterEqual(mix.sfx_voice_margin(odd_limited, odd_narration, odd_speech)[0], mix.SFX_VOICE_MARGIN_DB)
 
     def test_effects_only_in_a_gap_are_not_measured_against_speech(self):
         narration, sample_rate = self.speech_fixture()

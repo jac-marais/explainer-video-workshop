@@ -983,6 +983,14 @@ def check_only(audio_dir: Path, out: Path | None, language: str = "en", mixed_au
         raise SystemExit("--mixed-audio needs an --out other than AUDIO_DIR, which keeps the narration's audio-checks.json")
     timing = json.loads((audio_dir / "timing.json").read_text())
     wav = mixed_audio or audio_dir / "narration.wav"
+    try:
+        info = sf.info(wav)
+    except (sf.LibsndfileError, OSError) as error:
+        raise SystemExit(f"cannot read audio {wav}: {error}") from error
+    if info.frames <= 0:
+        raise SystemExit(f"audio {wav} is empty")
+    if info.channels != 1:
+        raise SystemExit(f"expected mono audio for {wav}, got {info.channels} channels")
     asr, _ = transcribe(wav, language)
     repair_stats = {}
     asr, _, fallbacks, repaired_spans = align_with_repairs(wav, timing["sentences"], asr, language, stats=repair_stats)

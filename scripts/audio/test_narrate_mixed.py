@@ -98,12 +98,51 @@ class MixedAudioCheckTests(unittest.TestCase):
 
     def test_mixed_check_refuses_to_overwrite_the_narration_report(self):
         before = (self.audio / "audio-checks.json").read_text()
-        for out in (self.audio, self.root / "audio" / ".." / "audio"):
+        link = self.root / "audio-link"
+        link.symlink_to(self.audio)
+        for out in (self.audio, self.root / "audio" / ".." / "audio", link):
             with self.subTest(out=out), patch.object(film, "transcribe") as transcribe, \
                     self.assertRaisesRegex(SystemExit, "other than AUDIO_DIR"):
                 film.check_only(self.audio, out, "en", self.mix)
             transcribe.assert_not_called()
         self.assertEqual((self.audio / "audio-checks.json").read_text(), before)
+
+    def test_mixed_check_without_out_succeeds_without_touching_audio_dir(self):
+        before = (self.audio / "audio-checks.json").read_text()
+        with patch.object(film, "transcribe", return_value=(heard(), "invented-model")), \
+                self.assertRaises(SystemExit) as stopped:
+            film.check_only(self.audio, None, "en", self.mix)
+        self.assertEqual(stopped.exception.code, 0)
+        self.assertEqual((self.audio / "audio-checks.json").read_text(), before)
+
+    def test_mixed_check_flags_loudness_and_duration_mismatch(self):
+        with patch.object(film, "measure_loudness", return_value={"input_i": "-13.0", "input_tp": "-0.5"}):
+            code, report, _ = self.check(out="loud")
+        self.assertEqual(code, 1)
+        self.assertIn("loudness_target", {flag["check"] for flag in report["flags"]})
+
+        short_mix = self.root / "short.wav"
+        sf.write(short_mix, self.mixed[: self.rate * 2], self.rate, subtype="FLOAT")
+        self.mix = short_mix
+        code, report, _ = self.check(out="short")
+        self.assertEqual(code, 1)
+        self.assertIn("duration_mismatch", {flag["check"] for flag in report["flags"]})
+
+    def test_check_only_rejects_missing_corrupt_empty_and_stereo_audio_before_whisper(self):
+        corrupt = self.root / "corrupt.wav"
+        corrupt.write_bytes(b"not a wav")
+        empty = self.root / "empty.wav"
+        sf.write(empty, np.zeros(0, dtype=np.float32), self.rate, subtype="FLOAT")
+        stereo = self.root / "stereo.wav"
+        sf.write(stereo, np.column_stack([self.mixed, self.mixed]), self.rate, subtype="FLOAT")
+        for bad, pattern in ((self.root / "missing.wav", "cannot read audio"),
+                             (corrupt, "cannot read audio"),
+                             (empty, "is empty"),
+                             (stereo, "expected mono audio")):
+            with self.subTest(bad=bad.name), patch.object(film, "transcribe") as transcribe, \
+                    self.assertRaisesRegex(SystemExit, pattern):
+                film.check_only(self.audio, self.root / f"out-{bad.stem}", "en", bad)
+            transcribe.assert_not_called()
 
     def test_mixed_audio_needs_check_only(self):
         argv = ["narrate_film.py", "scenes.json", "--voice", "invented", "--out", str(self.audio), "--mixed-audio", str(self.mix)]

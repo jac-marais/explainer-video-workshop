@@ -595,11 +595,21 @@ def sfx_voice_margin(effects, narration, speech):
     return float(margins[worst]), float(np.flatnonzero(measured)[worst] * speech.FRAME_SECONDS)
 
 
+def clamp_spans(spans, total_seconds):
+    """Clamp S-E spans to [0, total_seconds] and drop spans that fall outside it."""
+    clamped = []
+    for start, end in spans:
+        start, end = max(0.0, start), min(total_seconds, end)
+        if start < end:
+            clamped.append((start, end))
+    return clamped
+
+
 def mute_gain(spans, sample_rate, length):
-    """Return 0 inside every span and a raised-cosine ramp to 1 over MUSIC_MUTE_FADE_SECONDS outside it."""
+    """Return 0 inside every clamped span and a raised-cosine ramp to 1 over MUSIC_MUTE_FADE_SECONDS outside it."""
     t = np.arange(length) / sample_rate
     gain = np.ones(length)
-    for start, end in spans:
+    for start, end in clamp_spans(spans, length / sample_rate):
         distance = np.maximum(np.maximum(start - t, t - end), 0)
         gain = np.minimum(gain, np.sin(0.5 * np.pi * np.clip(distance / MUSIC_MUTE_FADE_SECONDS, 0, 1)) ** 2)
     return gain
@@ -694,6 +704,7 @@ def main():
         raise ValueError("music has no measurable signal during narration")
     music *= speech.speech_rms * 10 ** (MUSIC_UNDER_SPEECH_DB / 20) / music_rms
     # Muting after the level is set keeps the remaining music at its normalized level.
+    music_mutes = clamp_spans(music_mutes, length / sample_rate)
     music *= mute_gain(music_mutes, sample_rate, length)
 
     kept_events = thin_events(events)
@@ -717,11 +728,14 @@ def main():
     mix_lufs = integrated_loudness_lufs(written, sample_rate)
     mix_true_peak = true_peak_dbtp(written)
     speech_db = db(speech.speech_rms)
+    speech_music_rms, gap_music_rms = rms(music[speech_samples]), rms(music[gap_samples])
+    speech_music_label = f"{db(speech_music_rms) - speech_db:+.1f} dB" if speech_music_rms > 0 else "muted"
+    gap_music_label = f"{db(gap_music_rms) - speech_db:+.1f} dB" if gap_music_rms > 0 else "muted"
     print(f"length: {len(written)} samples = {len(written) / sample_rate:.3f} s at {sample_rate} Hz (narration {length} samples)")
     print(f"loudness: narration {narration_lufs:.2f} LUFS, mix {mix_lufs:.2f} LUFS, delta {mix_lufs - narration_lufs:+.2f} LU")
     print(f"true peak: narration {true_peak_dbtp(narration):.2f} dBTP, mix {mix_true_peak:.2f} dBTP, limiter max reduction {limiter_reduction_db:.2f} dB")
     print(f"events: {len(events)} in, {len(kept_events)} kept, {len(events) - len(kept_events)} thinned")
-    print(f"music re speech RMS: under speech {db(rms(music[speech_samples])) - speech_db:+.1f} dB, in gaps {db(rms(music[gap_samples])) - speech_db:+.1f} dB")
+    print(f"music re speech RMS: under speech {speech_music_label}, in gaps {gap_music_label}")
     print(f"effects bus peak re speech RMS: {db(np.abs(effects).max()) - speech_db:+.1f} dB")
     if voice_margin_db is None:
         print("effects under voice: no effects during speech")
