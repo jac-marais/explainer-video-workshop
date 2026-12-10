@@ -1,0 +1,6 @@
+.scene > canvas.space-canvas { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.space-labels { position: absolute; inset: 0; pointer-events: none; }
+.space-label { position: absolute; left: 0; top: 0; white-space: nowrap; padding: 6px 14px; color: var(--space-label-fg, var(--text));
+  background: var(--space-label-bg, var(--layer)); border: var(--stroke) solid var(--line); border-radius: var(--radius);
+  font-size: var(--fs-label); font-weight: var(--w-label, var(--w-regular)); line-height: 1.2; }
+.space-label.emph { color: var(--text-on-emph); background: var(--emph); border-color: var(--emph); font-size: var(--fs-h2); }
