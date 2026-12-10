@@ -2,7 +2,7 @@
 """Synthesize music and sound events under mono narration into one WAV.
 
   scripts/run/py scripts/audio/mix.py --project DIR --events STILLS/sfx.json --out MIX.wav
-      [--narration WAV] [--timing JSON] [--stems DIR]
+      [--narration WAV] [--timing JSON] [--stems DIR] [--music-mute S-E,S-E]
 
 Timing needs a nonempty scenes list with finite, strictly increasing start times.
 Scene programs cycle in scene order before the final chord.
@@ -15,6 +15,11 @@ stay within 1 LU of the narration's integrated loudness, or exit 1.
 Empty, silent, nonfinite, stereo, sub-20-ms or below-24-kHz narration fails clearly.
 Sound events may be empty; their times must fall within the narration, gains
 must be nonnegative, and pitches must be within +/-120 semitones.
+--music-mute silences the music in each S-E span (film seconds, as in cues.py --holds),
+after its level is set, with 25 ms fades just outside each span; spans clamp to the narration.
+In each 20 ms speech frame, effects are limited so the narration's sample peak stays
+at least 12 dB above theirs; effects in gaps keep their level. The run exits 1 if the
+smallest such margin is below 12 dB.
 """
 import argparse
 import json
@@ -26,6 +31,8 @@ import numpy as np
 import soundfile as sf
 from scipy import signal
 from scipy.ndimage import maximum_filter1d, minimum_filter1d, uniform_filter1d
+
+from cues import parse_spans
 
 TEMPO_BPM = 120.0
 SIXTEENTH_SECONDS = 60.0 / TEMPO_BPM / 4
@@ -39,6 +46,8 @@ MUSIC_UNDER_SPEECH_DB = -20.0  # music RMS relative to speech RMS while the voic
 MUSIC_DUCK_DEPTH_DB = 9.0  # how far the music rises back up in a clear gap
 EFFECTS_REFERENCE_DB = 0.0  # peak of a trim-0, gain-1 effect relative to speech RMS
 EFFECTS_DUCK_DEPTH_DB = 3.0
+SFX_VOICE_MARGIN_DB = 12.0  # narration peak over effects peak in every speech frame
+MUSIC_MUTE_FADE_SECONDS = 0.025
 TRUE_PEAK_CEILING_DBTP = -1.7  # Leave 0.2 dB of margin below the peak specification.
 TRUE_PEAK_SPEC_DBTP = -1.5
 LOUDNESS_TOLERANCE_LU = 1.0
@@ -555,6 +564,57 @@ def true_peak_limit(audio, ceiling_dbtp, sample_rate):
     return audio * total_reduction, -db(total_reduction.min())
 
 
+def frame_peaks(audio, frame_samples, frame_count):
+    return np.abs(audio[: frame_count * frame_samples]).reshape(frame_count, frame_samples).max(axis=1)
+
+
+def limit_effects_under_voice(effects, narration, speech):
+    """Lower effects only in speech frames where their peak would come within SFX_VOICE_MARGIN_DB of the narration's."""
+    frame, count = speech.frame_samples, len(speech.speech_mask)
+    allowed = np.full(count, np.inf)
+    allowed[speech.speech_mask] = frame_peaks(narration, frame, count)[speech.speech_mask] * 10 ** (-SFX_VOICE_MARGIN_DB / 20)
+    required = np.minimum(1.0, 0.999 * allowed / (frame_peaks(effects, frame, count) + 1e-12))
+    if required.min() >= 1:
+        return effects
+    # Taking each frame's neighbours first keeps the one-frame smoothing ramp at or below every frame's requirement.
+    gain = np.repeat(minimum_filter1d(required, size=3), frame)
+    tail = np.full(len(effects) - len(gain), gain[-1] if len(gain) else 1.0)
+    gain = uniform_filter1d(np.concatenate([gain, tail]), size=frame)
+    return effects * gain
+
+
+def sfx_voice_margin(effects, narration, speech):
+    """Return the smallest narration-minus-effects peak margin in dB over speech frames with effects, and its time."""
+    frame, count = speech.frame_samples, len(speech.speech_mask)
+    effects_peaks = frame_peaks(effects, frame, count)
+    measured = speech.speech_mask & (effects_peaks > 1e-12)
+    if not measured.any():
+        return None, None
+    margins = db(frame_peaks(narration, frame, count)[measured]) - db(effects_peaks[measured])
+    worst = int(np.argmin(margins))
+    return float(margins[worst]), float(np.flatnonzero(measured)[worst] * speech.FRAME_SECONDS)
+
+
+def clamp_spans(spans, total_seconds):
+    """Clamp S-E spans to [0, total_seconds] and drop spans that fall outside it."""
+    clamped = []
+    for start, end in spans:
+        start, end = max(0.0, start), min(total_seconds, end)
+        if start < end:
+            clamped.append((start, end))
+    return clamped
+
+
+def mute_gain(spans, sample_rate, length):
+    """Return 0 inside every clamped span and a raised-cosine ramp to 1 over MUSIC_MUTE_FADE_SECONDS outside it."""
+    t = np.arange(length) / sample_rate
+    gain = np.ones(length)
+    for start, end in clamp_spans(spans, length / sample_rate):
+        distance = np.maximum(np.maximum(start - t, t - end), 0)
+        gain = np.minimum(gain, np.sin(0.5 * np.pi * np.clip(distance / MUSIC_MUTE_FADE_SECONDS, 0, 1)) ** 2)
+    return gain
+
+
 def finite_number(value, label):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValueError(f"{label} must be a finite number")
@@ -595,8 +655,13 @@ def main():
     parser.add_argument("--timing", type=Path, help="Read scene timing here; the default is PROJECT/audio/timing.json.")
     parser.add_argument("--events", required=True, type=Path, help="Read sound events from this JSON file.")
     parser.add_argument("--out", required=True, type=Path, help="Write the mixed WAV here.")
-    parser.add_argument("--stems", type=Path, help="Write music.wav and effects.wav here after ducking and before master limiting.")
+    parser.add_argument("--stems", type=Path, help="Write music.wav and effects.wav here after ducking, muting and effects limiting, before master limiting.")
+    parser.add_argument("--music-mute", default="", metavar="S-E,S-E", help="Silence the music in these film-second spans.")
     arguments = parser.parse_args()
+    try:
+        music_mutes = parse_spans(arguments.music_mute, "music mute")
+    except ValueError as error:
+        parser.error(str(error))
 
     arguments.narration = arguments.narration or arguments.project / "audio" / "narration.wav"
     arguments.timing = arguments.timing or arguments.project / "audio" / "timing.json"
@@ -638,11 +703,16 @@ def main():
     if music_rms <= 1e-12:
         raise ValueError("music has no measurable signal during narration")
     music *= speech.speech_rms * 10 ** (MUSIC_UNDER_SPEECH_DB / 20) / music_rms
+    # Muting after the level is set keeps the remaining music at its normalized level.
+    music_mutes = clamp_spans(music_mutes, length / sample_rate)
+    music *= mute_gain(music_mutes, sample_rate, length)
 
     kept_events = thin_events(events)
     effects = synthesize_effects(kept_events, sample_rate, length)
     effects *= speech.speech_rms * 10 ** (EFFECTS_REFERENCE_DB / 20)
     effects *= speech.ducking_gain(narration, EFFECTS_DUCK_DEPTH_DB, length)
+    effects = limit_effects_under_voice(effects, narration, speech)
+    voice_margin_db, voice_margin_seconds = sfx_voice_margin(effects, narration, speech)
 
     mix, limiter_reduction_db = true_peak_limit(narration + music + effects, TRUE_PEAK_CEILING_DBTP, sample_rate)
 
@@ -658,12 +728,21 @@ def main():
     mix_lufs = integrated_loudness_lufs(written, sample_rate)
     mix_true_peak = true_peak_dbtp(written)
     speech_db = db(speech.speech_rms)
+    speech_music_rms, gap_music_rms = rms(music[speech_samples]), rms(music[gap_samples])
+    speech_music_label = f"{db(speech_music_rms) - speech_db:+.1f} dB" if speech_music_rms > 0 else "muted"
+    gap_music_label = f"{db(gap_music_rms) - speech_db:+.1f} dB" if gap_music_rms > 0 else "muted"
     print(f"length: {len(written)} samples = {len(written) / sample_rate:.3f} s at {sample_rate} Hz (narration {length} samples)")
     print(f"loudness: narration {narration_lufs:.2f} LUFS, mix {mix_lufs:.2f} LUFS, delta {mix_lufs - narration_lufs:+.2f} LU")
     print(f"true peak: narration {true_peak_dbtp(narration):.2f} dBTP, mix {mix_true_peak:.2f} dBTP, limiter max reduction {limiter_reduction_db:.2f} dB")
     print(f"events: {len(events)} in, {len(kept_events)} kept, {len(events) - len(kept_events)} thinned")
-    print(f"music re speech RMS: under speech {db(rms(music[speech_samples])) - speech_db:+.1f} dB, in gaps {db(rms(music[gap_samples])) - speech_db:+.1f} dB")
+    print(f"music re speech RMS: under speech {speech_music_label}, in gaps {gap_music_label}")
     print(f"effects bus peak re speech RMS: {db(np.abs(effects).max()) - speech_db:+.1f} dB")
+    if voice_margin_db is None:
+        print("effects under voice: no effects during speech")
+    else:
+        print(f"effects under voice: min margin {voice_margin_db:.1f} dB at {voice_margin_seconds:.2f} s (need {SFX_VOICE_MARGIN_DB:.0f} dB)")
+    if music_mutes:
+        print("music muted: " + ", ".join(f"{start:g}-{end:g} s" for start, end in music_mutes))
     print(f"chord sections: {len(sections)}; scenes: {len(timing['scenes'])}")
 
     failures = []
@@ -675,6 +754,9 @@ def main():
         failures.append("integrated loudness cannot be measured")
     elif abs(mix_lufs - narration_lufs) > LOUDNESS_TOLERANCE_LU:
         failures.append(f"loudness moved {mix_lufs - narration_lufs:+.2f} LU from the narration")
+    if voice_margin_db is not None and voice_margin_db < SFX_VOICE_MARGIN_DB:
+        failures.append(f"effects come within {voice_margin_db:.1f} dB of the narration peak at {voice_margin_seconds:.2f} s; "
+                        f"keep them {SFX_VOICE_MARGIN_DB:.0f} dB under during speech")
     if failures:
         raise SystemExit("FAILED: " + "; ".join(failures))
 

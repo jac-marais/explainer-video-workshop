@@ -60,23 +60,24 @@ def sentence_time(cue, scene, rows):
     return round(start + fraction * (end - start), 3), round(end, 3)
 
 
-def parse_holds(spec):
-    holds = []
+def parse_spans(spec, label="hold"):
+    """Parse S-E,S-E film-second spans, shared by --holds here and mix.py --music-mute."""
+    spans = []
     for item in (spec or "").split(","):
         item = item.strip()
         if not item:
             continue
         parts = item.split("-")
         if len(parts) != 2:
-            raise ValueError(f"invalid hold span {item!r}; use S-E,S-E in film seconds")
+            raise ValueError(f"invalid {label} span {item!r}; use S-E,S-E in film seconds")
         try:
             start, end = float(parts[0]), float(parts[1])
         except ValueError:
-            raise ValueError(f"invalid hold span {item!r}; use S-E,S-E in film seconds")
+            raise ValueError(f"invalid {label} span {item!r}; use S-E,S-E in film seconds")
         if not (math.isfinite(start) and math.isfinite(end) and 0 <= start < end):
-            raise ValueError(f"invalid hold span {item!r}; start and end must be finite with 0 <= start < end")
-        holds.append((start, end))
-    return sorted(holds)
+            raise ValueError(f"invalid {label} span {item!r}; start and end must be finite with 0 <= start < end")
+        spans.append((start, end))
+    return sorted(spans)
 
 
 def outside_holds(span, holds):
@@ -137,7 +138,7 @@ def main():
     if args.max_gap is not None and (not math.isfinite(args.max_gap) or args.max_gap <= 0):
         ap.error("--max-gap must be a positive number")
     try:
-        holds = parse_holds(args.holds)
+        holds = parse_spans(args.holds)
     except ValueError as exc:
         ap.error(str(exc))
 

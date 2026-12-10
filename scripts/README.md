@@ -64,7 +64,7 @@ scripts/run/make_film.py --language fr --voice VOICE_NAME \
 
 Choose `--from STEP` from the changed input. Start at `narrate` after a voice or narration edit, `captions` after caption settings change, `cues` after cue edits, `data` after strings or embedded data change, `render` after a picture-only edit, or `check` to inspect an existing exact MP4. Earlier artifacts must still match their inputs because the tool does not detect stale dependencies automatically. Follow [M5](../templates/production-prompt.md) for rerender outputs and failed-file inspection. The tool's source owns `--to STEP` and the render-only MP4 guard.
 
-To add music or effects, run through `--to data`, capture events with `stills.mjs` and mix them with `AUDIO/narration.wav` using `mix.py`. Resume with `--from render --mix MIX.wav`.  See [make_film.py](run/make_film.py) for the `--mix` restart guard.
+To add music or effects, run through `--to data`, capture events with `stills.mjs` and mix them with `AUDIO/narration.wav` using `mix.py`; `mix.py --help` owns its gates, including `--music-mute` and the effects-under-voice margin. Resume with `--from render --mix MIX.wav`; render first checks that Whisper still hears the script through the mix (see [make_film.py](run/make_film.py) for the `--mix` restart guard and report path, and [narrate_film.py](audio/narrate_film.py) for `--mixed-audio`).
 
 ## Tests
 

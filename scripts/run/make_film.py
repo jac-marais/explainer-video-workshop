@@ -24,6 +24,21 @@ def execute(command, heavy=False):
     subprocess.run(command, stdin=subprocess.DEVNULL, check=True)
 
 
+def check_mixed_audio(audio, mix, language):
+    """Stop before rendering when Whisper cannot hear the script through the mixed master."""
+    report_path = audio / "mix-check" / "audio-checks.json"
+    # A stale passing report must not stand in for a check that crashed before writing one.
+    report_path.unlink(missing_ok=True)
+    try:
+        execute([SCRIPTS / "run/py", SCRIPTS / "audio/narrate_film.py", "--check-only", audio, "--mixed-audio", mix,
+                 "--language", language, "--out", report_path.parent], heavy=True)
+        report = json.loads(report_path.read_text())
+    except (subprocess.CalledProcessError, OSError, ValueError) as error:
+        raise ValueError(f"resolve the mixed-audio check in {report_path} before rendering ({error})") from error
+    if not report.get("ok") or report.get("flags") or report.get("fallback_words"):
+        raise ValueError(f"resolve mixed-audio flags in {report_path} before rendering")
+
+
 def split_sentences(texts):
     """Return sentence texts for each (language, text) pair using the shared splitter."""
     result = subprocess.run([SCRIPTS / "run/heavy", SCRIPTS / "run/py", SCRIPTS / "audio/text_tokens.py"],
@@ -107,7 +122,8 @@ def main():
     parser.add_argument("--caption-band", help="Pass the inspection crop to check_film.py, which owns the default.")
     parser.add_argument("--size", default="1920x1080", help="Check this declared composition size; the default is 1920x1080.")
     parser.add_argument("--fps", type=float, default=30, help="Check this declared composition frame rate; the default is 30.")
-    parser.add_argument("--mix", type=Path, help="Mux and check this mono master; --from must be render or check.")
+    parser.add_argument("--mix", type=Path, help="Mux and check this mono master; --from must be render or check. "
+                        "Render first runs narrate_film.py --check-only --mixed-audio on it into AUDIO/mix-check.")
     argv = sys.argv[1:]
     extra = argv[argv.index("--") + 1:] if "--" in argv else []
     argv = argv[:argv.index("--")] if "--" in argv else argv
@@ -118,6 +134,8 @@ def main():
         parser.error("--to must not come before --from")
     if args.mix is not None and STEPS.index(args.start) < STEPS.index("render"):
         parser.error("--mix needs --from render or check, because earlier steps change what the mix contains")
+    if args.mix is not None and not args.mix.is_file():
+        raise ValueError(f"mixed master not found: {args.mix}")
     validate_inputs(args)
     audio = (args.audio or args.project / "audio").resolve()
     timing, words = audio / "timing.json", audio / "words.json"
@@ -167,6 +185,8 @@ def main():
                 command += ["--embed", embed]
             execute(command)
         elif step == "render":
+            if args.mix is not None:
+                check_mixed_audio(audio, args.mix, args.language)
             duration = json.loads(timing.read_text())["duration"] + args.tail
             command = [sys.executable, SCRIPTS / "film/render.py", "--hf", args.hf, "--project", args.project,
                        args.composition, "--out", args.out, "--narration", master, "--expect-seconds", duration]

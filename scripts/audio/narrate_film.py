@@ -2,7 +2,7 @@
 
   narrate_film.py SCENES.json --voice NAME --out AUDIO_DIR [--spoken RESPELLINGS.json] [--reuse OLD_AUDIO_DIR] [--strict]
                   [--language CODE]
-  narrate_film.py --check-only AUDIO_DIR [--out DIR] [--language CODE]
+  narrate_film.py --check-only AUDIO_DIR [--out DIR] [--language CODE] [--mixed-audio MIX.wav]
 
 --language (default en) selects Whisper, number matching, Stanza's sentence splitter and the eSpeak voice that estimates take
 lengths; the voice's own language is set in voice.json. Run it with scripts/run/py, which has Stanza and eSpeak's bindings.
@@ -36,7 +36,10 @@ retranscribed_spans (including sentence retries), sentence_retranscribed_spans a
 nonzero. Fully aligned runs are unchanged.
 A word Whisper still did not time is interpolated and listed in audio-checks.json; --strict exits non-zero if there is one.
 audio-checks.json lists only failures. --check-only runs the same checks on finished audio (timing.json and narration.wav)
-and exits non-zero on any flag; it writes audio-checks.json only if --out is given."""
+and exits non-zero on any flag; it writes audio-checks.json only if --out is given.
+--mixed-audio checks a music/effects master against AUDIO_DIR/timing.json instead of narration.wav: the same ASR,
+loudness and duration checks, without the level checks that assume dry narration, and it also exits non-zero on
+any fallback word, because a word that music or effects mask is lost. Its --out must not be AUDIO_DIR."""
 from __future__ import annotations
 
 import argparse
@@ -644,7 +647,7 @@ def transcribe_words(audio: str | np.ndarray, language: str) -> list[dict]:
 def transcribe(path: Path, language: str = "en") -> tuple[list[dict], str]:
     from huggingface_hub import snapshot_download
 
-    log("transcribing narration.wav")
+    log(f"transcribing {path.name}")
     words = transcribe_words(str(path), language)
     if not words:
         raise SystemExit("Whisper returned zero words")
@@ -937,13 +940,17 @@ def level_flags(sents: list[dict], scenes: list[str], samples: np.ndarray, rate:
                    "noise_floor_db": round(floor, 1), "max_tail_above_floor_db": round(max(ends.values(), default=floor) - floor, 1)}
 
 
-def audio_checks(timing: dict, wav: Path, asr: list[dict], unclean: list[dict], language: str = "en") -> tuple[list[dict], dict]:
+def audio_checks(timing: dict, wav: Path, asr: list[dict], unclean: list[dict], language: str = "en", *,
+                 dry_narration: bool = True) -> tuple[list[dict], dict]:
     samples, rate = sf.read(wav, dtype="float32")
     sents = timing["sentences"]
     flags = list(unclean)
-    run_on = set(timing.get("pauses", {}).get("none_after", []))
-    level, stats = level_flags(sents, [s["scene_id"] for s in sents], samples, rate, run_on)
-    flags += level
+    stats = {}
+    # Level checks compare against the dry narration's noise floor, which a music bed fills.
+    if dry_narration:
+        run_on = set(timing.get("pauses", {}).get("none_after", []))
+        level, stats = level_flags(sents, [s["scene_id"] for s in sents], samples, rate, run_on)
+        flags += level
     flags += asr_differences(sents, asr, language)
     loud = measure_loudness(wav)
     stats.update({"integrated_lufs": float(loud["input_i"]), "true_peak_dbtp": float(loud["input_tp"])})
@@ -959,8 +966,10 @@ def audio_checks(timing: dict, wav: Path, asr: list[dict], unclean: list[dict], 
     return flags, stats
 
 
-def report(flags: list[dict], stats: dict, fallbacks: list[dict], out: Path | None) -> dict:
-    result = {"ok": not flags, "flags": flags, "stats": stats, "fallback_words": fallbacks}
+def report(flags: list[dict], stats: dict, fallbacks: list[dict], out: Path | None, *,
+           fail_on_fallbacks: bool = False) -> dict:
+    result = {"ok": not flags and not (fail_on_fallbacks and fallbacks),
+              "flags": flags, "stats": stats, "fallback_words": fallbacks}
     if out:
         (out / "audio-checks.json").write_text(json.dumps(result, indent=2) + "\n")
     for flag in flags:
@@ -969,19 +978,29 @@ def report(flags: list[dict], stats: dict, fallbacks: list[dict], out: Path | No
     return result
 
 
-def check_only(audio_dir: Path, out: Path | None, language: str = "en") -> None:
+def check_only(audio_dir: Path, out: Path | None, language: str = "en", mixed_audio: Path | None = None) -> None:
+    if mixed_audio and out and out.resolve() == audio_dir.resolve():
+        raise SystemExit("--mixed-audio needs an --out other than AUDIO_DIR, which keeps the narration's audio-checks.json")
     timing = json.loads((audio_dir / "timing.json").read_text())
-    asr, _ = transcribe(audio_dir / "narration.wav", language)
+    wav = mixed_audio or audio_dir / "narration.wav"
+    try:
+        info = sf.info(wav)
+    except (sf.LibsndfileError, OSError) as error:
+        raise SystemExit(f"cannot read audio {wav}: {error}") from error
+    if info.frames <= 0:
+        raise SystemExit(f"audio {wav} is empty")
+    if info.channels != 1:
+        raise SystemExit(f"expected mono audio for {wav}, got {info.channels} channels")
+    asr, _ = transcribe(wav, language)
     repair_stats = {}
-    asr, _, fallbacks, repaired_spans = align_with_repairs(audio_dir / "narration.wav", timing["sentences"], asr,
-                                                       language, stats=repair_stats)
-    flags, stats = audio_checks(timing, audio_dir / "narration.wav", asr, [], language)
+    asr, _, fallbacks, repaired_spans = align_with_repairs(wav, timing["sentences"], asr, language, stats=repair_stats)
+    flags, stats = audio_checks(timing, wav, asr, [], language, dry_narration=not mixed_audio)
     stats.update(repair_stats)
     if repaired_spans:
         stats["retranscribed_spans"] = repaired_spans
     if out:
         out.mkdir(parents=True, exist_ok=True)
-    result = report(flags, stats, fallbacks, out)
+    result = report(flags, stats, fallbacks, out, fail_on_fallbacks=bool(mixed_audio))
     sys.exit(0 if result["ok"] else 1)
 
 
@@ -1111,10 +1130,13 @@ def main() -> None:
     parser.add_argument("--reuse", type=Path, metavar="OLD_AUDIO_DIR")
     parser.add_argument("--strict", action="store_true", help="exit non-zero if any script word has no Whisper time")
     parser.add_argument("--check-only", type=Path, metavar="AUDIO_DIR", help="check finished audio and exit")
+    parser.add_argument("--mixed-audio", type=Path, metavar="MIX.wav", help="with --check-only, check this mixed master instead of narration.wav")
     parser.add_argument("--language", default="en", help="narration language code for Whisper, Stanza and eSpeak, such as pt (default: en)")
     args = parser.parse_args()
+    if args.mixed_audio and not args.check_only:
+        parser.error("--mixed-audio needs --check-only AUDIO_DIR")
     if args.check_only:
-        return check_only(args.check_only, args.out, args.language)
+        return check_only(args.check_only, args.out, args.language, args.mixed_audio)
     if not (args.scenes and args.voice and args.out):
         parser.error("provide SCENES.json, --voice and --out (or --check-only)")
     narrate(args)

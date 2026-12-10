@@ -12,12 +12,12 @@ CUES_SCRIPT = Path(__file__).resolve().with_name("cues.py")
 
 
 class CueGapsTests(unittest.TestCase):
-    def test_parse_holds_accepts_valid_and_rejects_malformed(self):
-        self.assertEqual(cues.parse_holds(""), [])
-        self.assertEqual(cues.parse_holds("4.5-6.0, 0.5-1.5"), [(0.5, 1.5), (4.5, 6.0)])
+    def test_parse_spans_accepts_valid_and_rejects_malformed(self):
+        self.assertEqual(cues.parse_spans(""), [])
+        self.assertEqual(cues.parse_spans("4.5-6.0, 0.5-1.5"), [(0.5, 1.5), (4.5, 6.0)])
         for bad in ("1-2-3", "5-2", "2-2", "abc-2", "1-nan", "-1-2"):
             with self.assertRaises(ValueError, msg=bad):
-                cues.parse_holds(bad)
+                cues.parse_spans(bad)
 
     def test_outside_holds_trims_and_splits_spans(self):
         self.assertEqual(cues.outside_holds((0.0, 5.0), []), (5.0, 0.0, 5.0))

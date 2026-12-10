@@ -72,11 +72,14 @@ class NumberTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             (path / 'timing.json').write_text(json.dumps({'sentences': []}))
-            with patch.object(film, 'transcribe', return_value=([], 'cached')), \
+            info = type('Info', (), {'frames': 24000, 'channels': 1})()
+            with patch.object(film.sf, 'info', return_value=info), \
+                    patch.object(film, 'transcribe', return_value=([], 'cached')), \
                     patch.object(film, 'audio_checks', return_value=([], {})) as checks, \
                     patch.object(film, 'align_words', return_value=([], [])) as align, \
-                    patch.object(film, 'report', return_value={'ok': True}), self.assertRaises(SystemExit):
+                    patch.object(film, 'report', return_value={'ok': True}), self.assertRaises(SystemExit) as stopped:
                 film.check_only(path, None, 'hi')
+            self.assertEqual(stopped.exception.code, 0)
             self.assertEqual(checks.call_args.args[-1], 'hi')
             self.assertEqual(align.call_args.args[-1], 'hi')
 

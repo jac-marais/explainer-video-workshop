@@ -151,9 +151,79 @@ class RunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "choose a new --out"):
             self.invoke(["--from", "data", "--to", "render"])
 
+    def mix_check(self, report='{"ok": true, "flags": [], "fallback_words": []}', exit_code=0):
+        """Stand in for narrate_film.py --mixed-audio, which writes its report and then exits."""
+        def run(command, heavy=False):
+            command = [str(item) for item in command]
+            if "--mixed-audio" in command:
+                out = Path(command[command.index("--out") + 1])
+                out.mkdir(parents=True, exist_ok=True)
+                (out / "audio-checks.json").write_text(report)
+                if exit_code:
+                    raise subprocess.CalledProcessError(exit_code, command)
+        return run
+
+    def test_mix_is_heard_before_render_with_a_separate_report(self):
+        mix = self.root / "mix.wav"
+        mix.write_bytes(b"")
+        calls = self.invoke(["--from", "render", "--mix", str(mix)], self.mix_check())
+        names = [next(Path(str(item)).name for item in call.args[0] if str(item).endswith('.py')) for call in calls]
+        self.assertEqual(names, ["narrate_film.py", "render.py", "check_film.py"])
+        command = [str(item) for item in calls[0].args[0]]
+        self.assertTrue(calls[0].kwargs["heavy"])
+        self.assertEqual(command[:2], [str(film.SCRIPTS / "run/py"), str(film.SCRIPTS / "audio/narrate_film.py")])
+        self.assertEqual(command[command.index("--check-only") + 1], str(self.audio.resolve()))
+        self.assertEqual(command[command.index("--mixed-audio") + 1], str(mix))
+        self.assertEqual(command[command.index("--language") + 1], "fr")
+        self.assertEqual(command[command.index("--out") + 1], str(self.audio.resolve() / "mix-check"))
+        self.assertEqual(json.loads((self.audio / "audio-checks.json").read_text())["flags"], [])
+
+    def test_mix_check_failure_stops_before_render(self):
+        mix = self.root / "mix.wav"
+        mix.write_bytes(b"")
+        flagged = '{"ok": false, "flags": [{"check": "asr_difference"}], "fallback_words": []}'
+        masked = '{"ok": true, "flags": [], "fallback_words": [{"word": "seed"}]}'
+        not_ok = '{"ok": false, "flags": [], "fallback_words": []}'
+        for effect in (self.mix_check(flagged, 1), self.mix_check(masked, 1), self.mix_check(masked), self.mix_check(not_ok)):
+            with self.subTest(), patch.object(sys, "argv", self.argv + ["--from", "render", "--mix", str(mix)]), \
+                    patch.object(film, "execute", side_effect=effect) as execute:
+                with self.assertRaisesRegex(ValueError, "mix-check/audio-checks.json before rendering"):
+                    film.main()
+                self.assertEqual(execute.call_count, 1)
+
+    def test_mix_check_removes_stale_report_and_missing_mix_fails_early(self):
+        with patch.object(sys, "argv", self.argv + ["--from", "render", "--mix", str(self.root / "missing.wav")]), \
+                patch.object(film, "validate_inputs") as validate, patch.object(film, "execute") as execute:
+            with self.assertRaisesRegex(ValueError, "mixed master not found"):
+                film.main()
+            validate.assert_not_called()
+            execute.assert_not_called()
+        mix = self.root / "mix.wav"
+        mix.write_bytes(b"")
+        stale = self.audio / "mix-check" / "audio-checks.json"
+        stale.parent.mkdir(parents=True, exist_ok=True)
+        stale.write_text('{"ok": true, "flags": [], "fallback_words": []}')
+        def crash(command, heavy=False):
+            raise subprocess.CalledProcessError(1, command)
+        with patch.object(sys, "argv", self.argv + ["--from", "render", "--mix", str(mix)]), \
+                patch.object(film, "execute", side_effect=crash) as execute:
+            with self.assertRaisesRegex(ValueError, "mix-check/audio-checks.json before rendering"):
+                film.main()
+            self.assertEqual(execute.call_count, 1)
+            self.assertFalse(stale.exists())
+
+    def test_mix_check_runs_only_when_rendering_a_mix(self):
+        mix = self.root / "mix.wav"
+        mix.write_bytes(b"")
+        for extra in (["--from", "render"], ["--from", "check", "--mix", str(mix)]):
+            with self.subTest(extra=extra):
+                commands = [[str(item) for item in call.args[0]] for call in self.invoke(extra)]
+                self.assertFalse(any("--mixed-audio" in command for command in commands))
+
     def test_mix_replaces_narration_in_render_and_check(self):
         mix = self.root / "mix.wav"
-        render, check = [call.args[0] for call in self.invoke(["--from", "render", "--mix", str(mix)])]
+        mix.write_bytes(b"")
+        _, render, check = [call.args[0] for call in self.invoke(["--from", "render", "--mix", str(mix)], self.mix_check())]
         self.assertEqual(str(render[render.index("--narration") + 1]), str(mix))
         self.assertEqual(str(check[check.index("--narration") + 1]), str(mix))
         default = str((self.audio / "narration.wav").resolve())
