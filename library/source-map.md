@@ -8,7 +8,7 @@ The [manifest](manifest.json) maps stable IDs to canonical URLs. It contains pri
 |---|---|---|
 | Which examples disclose methods? | S-EX-001–025 | [Prior art](prior-art.md#public-examples) |
 | Is the UMAP eight-hour run verified? | S-RUN-001–011 | Not verified. Original attribution and status remain unresolved; see [prior art](prior-art.md#public-examples). |
-| Which prompts and skills can I inspect? | S-TC-001–009, S-HF-003/009–011, S-PX-003 | [Prior art](prior-art.md#published-skills) with pinned original URLs |
+| Which prompts and skills can I inspect? | S-TC-001–010, S-HF-003/009–011, S-PX-003 | [Prior art](prior-art.md#published-skills) with pinned original URLs where available |
 | What does HyperFrames actually support? | S-HF-001–011 | [Renderers](renderers.md); original URLs in the manifest |
 | What is public versus hosted in Pexo? | S-PX-001–007 | [Renderers](renderers.md); original URLs in the manifest |
 | How do alternative renderers handle narration/timing/review? | S-TC-001–008 | [Renderers](renderers.md), [prior art](prior-art.md#published-skills) |

@@ -16,7 +16,7 @@ M0  preflight and resume
  ├──────────────────────────────┐
 M1  narration, Whisper, timing  storyboard, design critique, shared style
  ├──────────────────────────────┘
-M2  hard voiced pilot, for a film of 3 minutes or more
+M2  shared style and pilot or look-frame gate
 M3  build all scenes
 M4  selective inspection and repair
 M5  full render
@@ -87,14 +87,14 @@ Checkpoint: timing names the exact approved audio receipt, or the run stops with
 
 M2 - Hard voiced pilot and shared style
 
-- For a film under the pilot threshold in step 7 of `methods/prepare-explainer-video.md`, build only the shared style here and go to M3.
+- For a film under the pilot threshold in `methods/prepare-explainer-video.md#pilot-threshold`, build the shared style and run its look-frame gate here, then go to M3.
 - Choose the pilot shot from the prepared scene plan, and judge it by the pilot selection rule and the pilot gate in step 7 of `methods/prepare-explainer-video.md`.
 - If `local/brand.md` names guidelines, build the shared style from them per `methods/brand-explainer-video.md`.
 - Build the shared style as the design plan in `anthropic/frontend-design/SKILL.md`, and build this shot with its real or representative audio.
 - Use every check that the chosen route offers, as step 7 of `methods/prepare-explainer-video.md` lists them.
 - Repair only bounded pilot defects. Record each cycle and stop if the configured repair limit is reached.
 
-Checkpoint: the pilot passes its gate, or the run stops with the remaining defect and evidence.
+Checkpoint: the pilot or look-frame gate passes, or the run stops with the remaining defect and evidence.
 
 PARALLEL WORK RULE
 
@@ -104,7 +104,7 @@ Independent bounded source or asset checks named by the prepared package may run
 
 M3 - Build all scenes
 
-- For HyperFrames, build in a copy of `templates/composition/`, made for the M2 pilot when there is one; its `README.md` says how.
+- For HyperFrames, build in a copy of `templates/composition/`, made in M2 for the pilot or look frames; its `README.md` says how.
 - Implement each prepared shot and scene with the approved audio/timing contract. Read audio-bound times from `cues.json` and `captions.json` through `scripts/film/build_data.py`, and follow the cut timing rules in `scripts/README.md#sentence-cues-and-translations`. After a re-voice, rerun M1's captions and cues commands and rebuild.
 - Build each scene under the design principles in `anthropic/frontend-design/SKILL.md`. Preserve source-backed labels, formulas, units, captions, and uncertainty from the claim map.
 - Animate under the beat rule in step 4 of `methods/prepare-explainer-video.md`, which also sets the beat and camera cadence.

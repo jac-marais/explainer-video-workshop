@@ -59,7 +59,7 @@ Give every factual, numerical, causal, historical, API, or safety claim a stable
 |---|---|
 | `claim_id` | `C-001`, `C-002`, … |
 | proposition | One testable statement, with units and conditions |
-| source | Source ID plus exact page, section, timestamp, or code locator |
+| source | Source ID plus exact page, section, timestamp, or code locator; for a derived figure, list the input claim IDs and the arithmetic |
 | status | `supported`, `qualified`, `disputed`, `assumption`, `design choice` (a deliberate non-factual decision, such as a route or style), or `omit` |
 | planned use | Spoken line, on-screen text, diagram, or omitted |
 | check | How a reviewer will verify it |
@@ -97,6 +97,8 @@ Run the same arithmetic per scene. Record narration words, target WPM or range, 
 Use `templates/scene-plan.md`. A scene is a learner-facing comprehension unit; a shot is a contiguous renderable interval. For each shot, specify the narration segment, claim IDs, visual elements, motion grammar, screen text, asset paths and rights, entry/exit condition, and dependency. The plan must expose any shot that needs an external asset, a browser/editor, a particular renderer, a secret, or a human recording. Take third-party 3D models, HDRIs and textures from the sources in `library/3d-assets.md`, through its intake steps. For a hand-drawn character, `library/character-pose-references.md` lists pose tools and what a film may show from each.
 
 <a id="cast"></a>By default, give the film a cast. One character, or a small fixed cast, acts out every idea. It tries things, waits, fails and succeeds, and it reacts to what the narration has just said. It never speaks, and the narration names it only when the brief asks for that, because the narration explains the real mechanism. Put the cast in one world that lasts across scenes, such as a floor, a landmark and a path, and move the camera through that world between beats and between scenes. Give each concept one prop, and record it in the scene plan's prop ledger. A prop keeps its one meaning and its one drawing in every scene. Draw the cast and the props once, as reusable components, before the key frames. List their paths under reusable components in the scene plan, and build every key frame and scene from them. Skip the cast only when the brief says why, for example when a formula's notation is itself the subject.
+
+Frame 0 of the film is a finished poster composition, never a blank stage or a fade-in from black (S-TC-010). Clear or exit scene-local elements before a beat shift or camera pull-out so stale props do not linger behind the next beat (S-TC-010).
 
 For comic techniques in shot layout, captions and scene palettes, use [Comic craft](comic-craft.md).
 
@@ -151,7 +153,7 @@ This keeps the old MP4 from masquerading as a successful new render, a failure p
 
 ### 7. Plan, then (when requested) pilot the hardest representative scene
 
-<a id="pilot-threshold"></a>Skip the pilot for a film under 3 minutes and render the whole film instead, because a full render of a short film costs about as much as a pilot, and M5's checks then do the pilot's job. For a longer film, pick the hardest or most representative shot, not the easiest title card. It should exercise the global visual system, the route's key dependency, the longest or tightest timing beat, and the most failure-prone asset. In a preparation-only request, record the pilot shot, inputs, commands, and acceptance checks, and mark the pilot as not run. When production is requested and the local stack exists, produce a voiced short preview and stills. For motion, inspect a contiguous 2–4 second region with neighboring frames; for route-specific tools, also inspect Studio stills, the Motion Canvas scene graph/errors, or a low-quality Manim render as applicable (S-TC-001–S-TC-004, S-TC-009).
+<a id="pilot-threshold"></a>Skip the voiced video pilot for a film under 3 minutes and render the whole film instead, because a full render of a short film costs about as much as a pilot and M5 then checks motion and timing. Instead, before M3, capture four look frames (stills of key frames rebuilt in the real shared style) and judge them by the pilot gate's claim, legibility, and asset bullets below (S-TC-010). For a longer film, pick the hardest or most representative shot, not the easiest title card. It should exercise the global visual system, the route's key dependency, the longest or tightest timing beat, and the most failure-prone asset. In a preparation-only request, record the pilot shot, inputs, commands, and acceptance checks, and mark the pilot as not run. When production is requested and the local stack exists, produce a voiced short preview and stills. For motion, inspect a contiguous 2–4 second region with neighboring frames; for route-specific tools, also inspect Studio stills, the Motion Canvas scene graph/errors, or a low-quality Manim render as applicable (S-TC-001–S-TC-004, S-TC-009).
 
 The pilot gate asks:
 
@@ -244,6 +246,6 @@ If the external limit is smaller, reduce scope and declare the omitted scenes or
 - This method is strongest for a bounded explainer with readable sources and an editable code-first or vector route.
 - It does not establish that a model can run unattended for eight hours, that a specific model is best, or that a polished-looking film teaches well (S-FA-001–S-FA-004, S-EX-001–S-EX-025).
 - Still frames cannot establish continuous motion, audio quality, synchronization, or whole-film quality; the contiguous pilot and final exact-byte review are required (S-TC-009).
-- Tool instructions with no declared license must be paraphrased and reimplemented unless a license decision permits reuse (S-TC-001, S-TC-006). Keep provider secrets outside source artifacts.
+- Tool instructions with no declared license must be paraphrased and reimplemented unless a license decision permits reuse (S-TC-001, S-TC-006, S-TC-010). Keep provider secrets outside source artifacts.
 - Voice quality, pronunciation, and caption matching vary by language and provider. A recorded and a generated-audio variant should be trialed before treating either as default (S-TC-003, S-TC-006).
 
