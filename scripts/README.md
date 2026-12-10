@@ -26,10 +26,11 @@ Narration, cues, captions, film data and storyboards share [audio/text_tokens.py
 - Use `build_scenes.py --project DIR --template FILE [sNN ...]` to assemble scene fragments when a composition uses a page template. Its help owns placeholders, duration, closures and separate selected-scene outputs.
 - Use `render.py` through [M5](../templates/production-prompt.md). Its source owns renderer fixes, browser selection and `encoded_true_peak()` for callers mixing a master.
 - Use [stills.mjs](film/stills.mjs) for layout and pose inspection, and [sheet.py](film/sheet.py) for pose comparisons. Their help owns capture modes, outputs and guards.
+- Use [audit_frames.mjs](film/audit_frames.mjs) through [M4](../templates/production-prompt.md) to find clipped, caption-band and overlapping text in hold frames before a render. Its help owns sampling and checks.
 - Use [render-seek.mjs](film/render-seek.mjs) for the host-browser fallback. Its help owns capture ranges, retained segments and the audio post-processing command. [Write a scene](../templates/composition/README.md#write-a-scene) covers timeline registration.
 - Use `check_film.py` through [M5 and M6](../templates/production-prompt.md). [Step 8 of the prepare method](../methods/prepare-explainer-video.md#8-run-machine-checks-and-bounded-checkpoints) owns the motion and freeze gates.
 
-Both JavaScript capture tools share [seek-browser.mjs](film/seek-browser.mjs), whose header owns browser setup, page selection, request restrictions, readiness and page errors.
+The JavaScript browser tools share [seek-browser.mjs](film/seek-browser.mjs), whose header owns browser setup, page selection, request restrictions, readiness and page errors.
 
 ## run/
 
@@ -69,6 +70,6 @@ To add music or effects, run through `--to data`, capture events with `stills.mj
 
 Run `scripts/run/py -m unittest discover -s scripts/DIR` for `audio`, `film`, `storyboard` and `run`, with `scripts/run/heavy` in front for `audio`, `film` and `storyboard`, because they load Stanza's English model. Tests need Setup's English Stanza model and eSpeak, use mocks for other languages and need no files under `local/`. Audio tests load no speech models. Run tests use tiny commands and mocked production tools, and the lock test needs permission to lower process priority. No test voices or renders a film or accesses the network.
 
-Run the browser-free JavaScript tests with `node --test scripts/film/test_seek.mjs`. Tool coverage lives in `test_build_data.py`, `test_render.py`, `test_storyboard.py`, [test_mix.py](audio/test_mix.py), [test_sheet.py](film/test_sheet.py) and [test_seek.mjs](film/test_seek.mjs).
+Run the browser-free JavaScript tests with `node --test scripts/film/test_seek.mjs scripts/film/test_audit_frames.mjs`. Tool coverage lives in `test_build_data.py`, `test_render.py`, `test_storyboard.py`, [test_mix.py](audio/test_mix.py), [test_sheet.py](film/test_sheet.py), [test_seek.mjs](film/test_seek.mjs) and [test_audit_frames.mjs](film/test_audit_frames.mjs).
 
 See [Polish each take](../methods/voice-explainer-video.md#polish-each-take) for processing and the [trial report](../library/voice-polish-measurements.md#reproduce) for its measurement command.
