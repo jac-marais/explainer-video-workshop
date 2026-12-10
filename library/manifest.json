@@ -534,6 +534,18 @@
       "private": false
     },
     {
+      "id": "S-TC-010",
+      "title": "Scenario Map Story — editorial spatial explainer exploration and agent skill",
+      "canonical_url": "https://www.scenario.com/explorations/map-story/",
+      "source_class": "agent_skill_repository",
+      "publisher": "Scenario",
+      "fetched": "2026-12-09",
+      "source_date_or_version": "2026-12-09",
+      "commit": null,
+      "access": "Public exploration page and downloadable skill zip inspected; package.json marks the skill private with no declared open-source license.",
+      "private": false
+    },
+    {
       "id": "S-RUN-001",
       "title": "Selective evidence atlas for Opus 5.5 video examples",
       "canonical_url": "https://github.com/athemeroy/awesome-opus-5-5-videos/blob/03fdcc0b77711bb6bc8522c474b277f3aed63143/docs/evidence-examples.md",

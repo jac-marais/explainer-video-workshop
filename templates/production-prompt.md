@@ -87,7 +87,7 @@ Checkpoint: timing names the exact approved audio receipt, or the run stops with
 
 M2 - Hard voiced pilot and shared style
 
-- For a film under the pilot threshold in step 7 of `methods/prepare-explainer-video.md`, build only the shared style here and go to M3.
+- For a film under the pilot threshold in `methods/prepare-explainer-video.md#pilot-threshold`, build the shared style and run its look-frame gate here, then go to M3.
 - Choose the pilot shot from the prepared scene plan, and judge it by the pilot selection rule and the pilot gate in step 7 of `methods/prepare-explainer-video.md`.
 - If `local/brand.md` names guidelines, build the shared style from them per `methods/brand-explainer-video.md`.
 - Build the shared style as the design plan in `anthropic/frontend-design/SKILL.md`, and build this shot with its real or representative audio.
