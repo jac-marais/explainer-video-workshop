@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Time every quoted or sentence visual cue in a script against the measured words, so a new voice re-times the film by rebuild.
 
-  cues.py SCRIPT.md WORDS.json TIMING.json --out cues.json [--aliases ALIASES.json] [--strict]
+  cues.py SCRIPT.md WORDS.json TIMING.json --out cues.json [--aliases ALIASES.json] [--strict] [--max-gap SECONDS] [--holds S-E,S-E]
 
 SCRIPT.md has a `## Scene N` section per scene with a `**Visual**` part. Each quoted beat there, written `On "words"` or
 `**"words"**`, must be words the narrator says. The cue is matched to those consecutive measured words inside scene
@@ -10,12 +10,15 @@ Sentence cues such as `On s03-02` or `On s03-02+0.4` use timing.json sentence bo
 The suffix is a fraction from 0 to 1; missing sentences always fail.
 A quoted cue that matches nothing gets null times, is listed on stderr, and fails the run under --strict.
 
+Every run prints the longest cue-free span per scene (counting from 0 to the first cue in the first scene, from each scene's start and end for interior scenes, and from the last cue to the end of the film).
+Pass --max-gap SECONDS to exit 1 when any scene exceeds that limit outside declared --holds (S-E,S-E in film seconds).
+
 Tokens compare after NFKC/casefold, keeping Unicode letters, marks and numbers, so `A-C-P` and `ACP` are the same word.
 ALIASES.json maps such a normalized word to the words that stand for it on the other side: {"2036": ["twenty", "thirtysix"]}.
 Han/Kana split by character; other scripts split on whitespace.
 It applies to both script and Whisper, so use it for spoken forms and for words that Whisper spells differently.
 """
-import argparse, json, re, sys
+import argparse, json, math, re, sys
 from pathlib import Path
 from text_tokens import norm, normalized_tokens, timed_tokens
 
@@ -57,6 +60,69 @@ def sentence_time(cue, scene, rows):
     return round(start + fraction * (end - start), 3), round(end, 3)
 
 
+def parse_holds(spec):
+    holds = []
+    for item in (spec or "").split(","):
+        item = item.strip()
+        if not item:
+            continue
+        parts = item.split("-")
+        if len(parts) != 2:
+            raise ValueError(f"invalid hold span {item!r}; use S-E,S-E in film seconds")
+        try:
+            start, end = float(parts[0]), float(parts[1])
+        except ValueError:
+            raise ValueError(f"invalid hold span {item!r}; use S-E,S-E in film seconds")
+        if not (math.isfinite(start) and math.isfinite(end) and 0 <= start < end):
+            raise ValueError(f"invalid hold span {item!r}; start and end must be finite with 0 <= start < end")
+        holds.append((start, end))
+    return sorted(holds)
+
+
+def outside_holds(span, holds):
+    pieces = [span]
+    for hs, he in holds:
+        if he <= hs:
+            continue
+        nxt = []
+        for a, b in pieces:
+            if he <= a or hs >= b:
+                nxt.append((a, b))
+            else:
+                if hs > a:
+                    nxt.append((a, hs))
+                if he < b:
+                    nxt.append((he, b))
+        pieces = nxt
+    if not pieces:
+        return 0.0, span[0], span[0]
+    best = max(pieces, key=lambda p: p[1] - p[0])
+    return best[1] - best[0], best[0], best[1]
+
+
+def scene_cue_gaps(scenes, rows, holds=(), duration=None):
+    by_scene = {}
+    for r in rows:
+        if r["start"] is not None:
+            by_scene.setdefault(r["scene"], []).append(float(r["start"]))
+    ordered = sorted(scenes, key=lambda sc: (float(sc["start"]), float(sc["end"])))
+    gaps = []
+    for idx, sc in enumerate(ordered):
+        sid = sc["id"]
+        lo = 0.0 if idx == 0 else float(sc["start"])
+        hi = max(float(sc["end"]), float(duration)) if (idx == len(ordered) - 1 and duration is not None) else float(sc["end"])
+        if hi < lo:
+            hi = lo
+        pts = [lo] + sorted(min(max(t, lo), hi) for t in by_scene.get(sid, [])) + [hi]
+        worst_dur, worst_s, worst_e = 0.0, lo, lo
+        for a, b in zip(pts, pts[1:]):
+            dur, gs, ge = outside_holds((a, b), holds)
+            if dur > worst_dur:
+                worst_dur, worst_s, worst_e = dur, gs, ge
+        gaps.append({"scene": sid, "max_gap": round(worst_dur, 3), "start": round(worst_s, 3), "end": round(worst_e, 3)})
+    return gaps
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("script", type=Path)
@@ -65,7 +131,15 @@ def main():
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--aliases", type=Path, help="JSON map from a normalized word to the words that stand for it")
     ap.add_argument("--strict", action="store_true", help="exit 1 when any cue is unmatched")
+    ap.add_argument("--max-gap", type=float, help="exit 1 when any scene has a cue-free span above this many seconds outside --holds")
+    ap.add_argument("--holds", default="", help="declared hold stretches excluded from cue-gap checks, S-E,S-E in film seconds")
     args = ap.parse_args()
+    if args.max_gap is not None and (not math.isfinite(args.max_gap) or args.max_gap <= 0):
+        ap.error("--max-gap must be a positive number")
+    try:
+        holds = parse_holds(args.holds)
+    except ValueError as exc:
+        ap.error(str(exc))
 
     aliases = {}
     if args.aliases:
@@ -104,7 +178,17 @@ def main():
     for r in misses:
         print(f'unmatched: {r["scene"]} "{r["cue"]}"', file=sys.stderr)
     print(len(rows), "cues,", len(misses), "unmatched")
-    if misses and args.strict:
+    gaps = scene_cue_gaps(timing["scenes"], rows, holds=holds, duration=timing.get("duration"))
+    if gaps:
+        summary = ", ".join(f"{g['scene']} {g['max_gap']:.2f}s ({g['start']:.2f}-{g['end']:.2f}s)" for g in gaps)
+        print(f"cue gaps: {summary}")
+    gap_failures = []
+    if args.max_gap is not None:
+        for g in gaps:
+            if g["max_gap"] > args.max_gap + 1e-9:
+                gap_failures.append(g)
+                print(f"cue gap: {g['scene']} {g['max_gap']:.2f}s ({g['start']:.2f}-{g['end']:.2f}s) exceeds --max-gap {args.max_gap:g}s", file=sys.stderr)
+    if (misses and args.strict) or gap_failures:
         sys.exit(1)
 
 

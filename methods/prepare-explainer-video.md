@@ -167,10 +167,14 @@ An accepted pilot is production evidence for that scene. It does not prove a ful
 
 ### 8. Run machine checks and bounded checkpoints
 
-Run `python3 scripts/film/measure_motion.py FILM.mp4` to check motion; `scripts/film/check_film.py` also runs this gate automatically, including without `--sheet`.
-The gate measures a fast cutting style, so the brief's pacing decides whether it binds. A `fast` film, such as a short social cut, must pass it; pass `--pacing fast` to `check_film.py`. A `measured` film, such as a diagram built up in place over a scene, records the metrics but is not failed by them, though `check_film.py`'s still check binds it. The pacing is a delivery choice made in the brief, not a way to pass a failed gate.
-At 5 fps and 160x90 grayscale, changed pixels have absolute delta >12: near-still is <1% with runs required to stay <3s; at least 15% of complete nonoverlapping 2s endpoint windows must change >=20%; adjacent changes >=40% mark cuts/layout changes, whose gaps including the start and full video end must be <=8s. Standalone threshold flags can override these defaults.
-If the gate fails a fast film, repair the quiet stretches that the report names under the beat rule in step 4, then rebuild those shots, rerender, and run the checker again.
+Before rendering, `scripts/audio/cues.py` reports the longest cue-free span in each scene outside declared `--holds` (its docstring owns the span boundaries and flags). `make_film.py` passes `--max-gap 3` under `--pacing fast` so cue gaps over 3 s fail before Chromium runs; on `measured` pacing the report is advisory (S-TC-010).
+
+After rendering, two picture-motion gates inspect the pixels above the caption band:
+
+- **Fast-cutting motion gate (`scripts/film/measure_motion.py FILM.mp4`, run automatically by `scripts/film/check_film.py` with its `--caption-band`):** at 5 fps and 160x90 grayscale, changed pixels have absolute delta >12; near-still is <1% with runs required to stay <3 s; at least 15% of complete nonoverlapping 2 s endpoint windows must change >=20%; adjacent changes >=40% mark cuts/layout changes, whose gaps including the start and full video end must be <=8 s. A `fast` film (`--pacing fast`) must pass it; a `measured` film records the metrics without failing on them. The pacing is a delivery choice made in the brief, not a way to pass a failed gate.
+- **Freeze gate (`scripts/film/check_film.py`):** outside declared `--holds`, any frozen stretch of 6 s (`--max-still`) above the caption band fails at every pacing.
+
+If either gate fails, repair the quiet stretches that the report names under the beat rule in step 4, then rebuild those shots, rerender, and run the checker again.
 
 For a viable brief, use a small set of durable artifacts instead of a forest of status files:
 

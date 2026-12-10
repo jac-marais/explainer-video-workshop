@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from check_film import caption_checks, silence_edges
+from check_film import caption_checks, run_motion_gate, silence_edges
 
 
 class CaptionCheckTests(unittest.TestCase):
@@ -39,6 +39,16 @@ class SilenceEdgeTests(unittest.TestCase):
                 report, failure = silence_edges(self.MASTER, [m + shift for m in self.MASTER], 10, fps)
                 self.assertEqual(report["unmatched"], 6)
                 self.assertIn("more than 1 frame", failure)
+
+
+class MotionGateTests(unittest.TestCase):
+    def test_forwards_caption_band_to_measure_motion(self):
+        with patch("check_film.subprocess.call", return_value=0) as call:
+            rc = run_motion_gate(Path("film.mp4"), "240,1740,3360,240")
+        self.assertEqual(rc, 0)
+        cmd = call.call_args.args[0]
+        self.assertTrue(cmd[1].endswith("measure_motion.py"), cmd)
+        self.assertEqual(cmd[2:], ["film.mp4", "--caption-band", "240,1740,3360,240"])
 
 
 if __name__ == "__main__":

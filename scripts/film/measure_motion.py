@@ -8,6 +8,18 @@ import sys
 FPS, PIXELS = 5, 160 * 90
 
 
+def parse_caption_band(caption_band):
+    if caption_band is None:
+        return None
+    parts = caption_band.split(",")
+    if len(parts) != 4:
+        raise ValueError(f"invalid --caption-band {caption_band!r}; want x,y,w,h")
+    x, y, w, h = (int(p) for p in parts)
+    if x < 0 or y <= 0 or w <= 0 or h <= 0:
+        raise ValueError(f"invalid --caption-band {caption_band!r}; want positive y, w, h and x >= 0")
+    return x, y, w, h
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("film")
@@ -18,22 +30,43 @@ def main():
     ap.add_argument("--min-big-share", type=float, default=15, help="minimum percent of complete 2-second windows that are big (default: 15)")
     ap.add_argument("--cut-pct", type=float, default=40, help="cut/layout change: adjacent samples change >= this percent (default: 40)")
     ap.add_argument("--max-cut-gap", type=float, default=8, help="maximum seconds between cuts, including start and end (default: 8)")
+    ap.add_argument("--caption-band", help="x,y,w,h in encoded pixels; crop to rows above y before measuring so caption swaps do not count as motion")
     a = ap.parse_args()
     try:
-        probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                                "stream=duration", "-of", "default=nw=1:nk=1", a.film],
-                               stdin=subprocess.DEVNULL, capture_output=True, check=True)
-        duration = float(probe.stdout)
+        band = parse_caption_band(a.caption_band)
+        if band is None:
+            probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                    "stream=duration", "-of", "default=nw=1:nk=1", a.film],
+                                   stdin=subprocess.DEVNULL, capture_output=True, check=True)
+            duration = float(probe.stdout)
+            crop_filter = ""
+        else:
+            probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                    "stream=width,height,duration", "-of", "default=nw=1:nk=1", a.film],
+                                   stdin=subprocess.DEVNULL, capture_output=True, check=True)
+            lines = probe.stdout.decode(errors="replace").strip().splitlines()
+            if len(lines) < 3:
+                raise ValueError("could not probe video stream width, height and duration")
+            width, height, duration = int(lines[0]), int(lines[1]), float(lines[2])
+            x, y, w, h = band
+            if x + w > width or y + h > height:
+                raise ValueError(f"--caption-band {a.caption_band!r} exceeds video frame {width}x{height}")
+            crop_filter = f"crop=iw:{y}:0:0,"
         if not math.isfinite(duration) or duration <= 0:
             raise ValueError("invalid video stream duration")
         decoded = subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", a.film, "-map", "0:v:0", "-an",
-                                  "-vf", "fps=5:start_time=0,scale=160:90,format=gray", "-fps_mode", "passthrough",
+                                  "-vf", f"fps=5:start_time=0,{crop_filter}scale=160:90,format=gray", "-fps_mode", "passthrough",
                                   "-f", "rawvideo", "-"], stdin=subprocess.DEVNULL, capture_output=True, check=True)
         raw = decoded.stdout
         frames = [raw[i:i + PIXELS] for i in range(0, len(raw), PIXELS)]
         if len(raw) % PIXELS or len(frames) < 16 or len(frames) < math.floor(duration * FPS + 1e-6):
             raise ValueError("undersized or truncated samples; need at least 15 steps and full video coverage")
-    except (OSError, ValueError, subprocess.CalledProcessError) as e:
+    except subprocess.CalledProcessError as e:
+        detail = (e.stderr.decode(errors="replace") if isinstance(e.stderr, bytes) else (e.stderr or "")).strip()
+        msg = f"{e}: {detail}" if detail else str(e)
+        print(f"motion input error: {msg}", file=sys.stderr)
+        return 2
+    except (OSError, ValueError) as e:
         print(f"motion input error: {e}", file=sys.stderr)
         return 2
 

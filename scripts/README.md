@@ -13,7 +13,7 @@ See [the voice method](../methods/voice-explainer-video.md#generate-narration) f
 Narration, cues, captions, film data and storyboards share [audio/text_tokens.py](audio/text_tokens.py) for Unicode matching and sentence splitting. Its `sentences()` contract owns language-specific sentence boundaries, and [audio/captions.py](audio/captions.py) owns the dependency parse that places caption breaks. Run tools that split or parse with `scripts/run/py`, using the Stanza models from [Setup](../README.md#setup).
 
 - Use `narrate_film.py` through [M1](../templates/production-prompt.md) for narration. Its header covers number readings, alignment repairs and check reports. [The voice method](../methods/voice-explainer-video.md#estimated-runs) owns take-length limits.
-- Use `cues.py` and `captions.py` through [M1](../templates/production-prompt.md). [Sentence cues and translations](#sentence-cues-and-translations) owns cue naming, and [Caption layout](../templates/composition/README.md#caption-layout) owns font selection and geometry.
+- Use `cues.py` and `captions.py` through [M1](../templates/production-prompt.md). [Sentence cues and translations](#sentence-cues-and-translations) owns cue naming, [step 8 of the prepare method](../methods/prepare-explainer-video.md#8-run-machine-checks-and-bounded-checkpoints) owns the cue-gap gate, and [Caption layout](../templates/composition/README.md#caption-layout) owns font selection and geometry.
 - Use [mix.py](audio/mix.py) for generated music and effects, with [the mix restart](#one-command-per-language). Its help owns event fields, sequencing, output levels and stems, and its source owns the event names and ducking levels.
 
 ## storyboard/
@@ -27,7 +27,7 @@ Narration, cues, captions, film data and storyboards share [audio/text_tokens.py
 - Use `render.py` through [M5](../templates/production-prompt.md). Its source owns renderer fixes, browser selection and `encoded_true_peak()` for callers mixing a master.
 - Use [stills.mjs](film/stills.mjs) for layout and pose inspection, and [sheet.py](film/sheet.py) for pose comparisons. Their help owns capture modes, outputs and guards.
 - Use [render-seek.mjs](film/render-seek.mjs) for the host-browser fallback. Its help owns capture ranges, retained segments and the audio post-processing command. [Write a scene](../templates/composition/README.md#write-a-scene) covers timeline registration.
-- Use `check_film.py` through [M5 and M6](../templates/production-prompt.md). [Step 8 of the prepare method](../methods/prepare-explainer-video.md#8-run-machine-checks-and-bounded-checkpoints) owns the motion gate.
+- Use `check_film.py` through [M5 and M6](../templates/production-prompt.md). [Step 8 of the prepare method](../methods/prepare-explainer-video.md#8-run-machine-checks-and-bounded-checkpoints) owns the motion and freeze gates.
 
 Both JavaScript capture tools share [seek-browser.mjs](film/seek-browser.mjs), whose header owns browser setup, page selection, request restrictions, readiness and page errors.
 
