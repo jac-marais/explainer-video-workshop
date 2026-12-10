@@ -396,7 +396,7 @@ class RepairTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir="/tmp") as directory:
             root = Path(directory)
             (root / "timing.json").write_text(json.dumps({"sentences": sents}))
-            def checks(timing, wav, asr, unclean, language):
+            def checks(timing, wav, asr, unclean, language, **_):
                 return film.asr_differences(timing["sentences"], asr, language), {}
             with patch.object(film, "audio_checks", side_effect=checks), \
                     patch.object(film, "report", return_value={"ok": True}) as report, \

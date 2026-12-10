@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
+from contextlib import redirect_stdout
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import soundfile as sf
@@ -92,7 +95,71 @@ class MixerTests(unittest.TestCase):
         self.assertTrue(np.isfinite(gain).all())
         self.assertGreater(gain[sample_rate // 2], gain[sample_rate // 4])
 
-    def run_mixer(self, directory, narration, events):
+    def speech_fixture(self):
+        """Return a 3 s invented voice-like tone with a clear gap from 1.2 s to 1.8 s."""
+        sample_rate = 24000
+        time = np.arange(sample_rate * 3) / sample_rate
+        narration = 0.12 * np.sin(2 * np.pi * 220 * time) * (0.6 + 0.4 * np.sin(2 * np.pi * 4 * time))
+        narration[int(1.2 * sample_rate):int(1.8 * sample_rate)] = 0
+        return narration, sample_rate
+
+    def test_music_mute_spans_parse_with_the_cue_grammar(self):
+        self.assertEqual(mix.parse_spans(" 2-3,0.5-1 ", "music mute"), [(0.5, 1.0), (2.0, 3.0)])
+        for bad in ("1-2-3", "5-2", "2-2", "abc-2", "1-nan", "-1-2", "1-inf"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "music mute span"):
+                mix.parse_spans(bad, "music mute")
+
+    def test_mute_gain_silences_spans_with_short_fades_and_clamps(self):
+        sample_rate = 1000
+        gain = mix.mute_gain([(1.0, 2.0), (2.9, 9.0)], sample_rate, 3000)
+        self.assertEqual(len(gain), 3000)
+        np.testing.assert_array_equal(gain[1000:2001], 0)
+        np.testing.assert_array_equal(gain[2900:], 0)
+        fade = round(mix.MUSIC_MUTE_FADE_SECONDS * sample_rate)
+        np.testing.assert_array_equal(gain[: 1000 - fade], 1)
+        np.testing.assert_array_equal(gain[2000 + fade:2900 - fade], 1)
+        ramp = gain[1000 - fade:1001]
+        self.assertTrue(np.all(np.diff(ramp) <= 0) and 0 < ramp[fade // 2] < 1)
+        np.testing.assert_array_equal(mix.mute_gain([(5.0, 6.0)], sample_rate, 3000), 1)
+
+    def test_effects_limiter_keeps_the_voice_margin_and_leaves_gaps_alone(self):
+        narration, sample_rate = self.speech_fixture()
+        speech = mix.SpeechAnalysis(narration, sample_rate)
+        loud = mix.synthesize_effects([{"name": "slam", "t": 0.3, "gain": 1}, {"name": "pop", "t": 1.4, "gain": 1}],
+                                      sample_rate, len(narration)) * speech.speech_rms
+        before, _ = mix.sfx_voice_margin(loud, narration, speech)
+        self.assertLess(before, mix.SFX_VOICE_MARGIN_DB)
+        limited = mix.limit_effects_under_voice(loud, narration, speech)
+        after, _ = mix.sfx_voice_margin(limited, narration, speech)
+        self.assertGreaterEqual(after, mix.SFX_VOICE_MARGIN_DB)
+        gap = slice(int(1.25 * sample_rate), int(1.75 * sample_rate))
+        np.testing.assert_allclose(limited[gap], loud[gap], rtol=1e-12)
+        quiet = loud * 1e-3
+        self.assertIs(mix.limit_effects_under_voice(quiet, narration, speech), quiet)
+        self.assertGreaterEqual(mix.sfx_voice_margin(quiet, narration, speech)[0], mix.SFX_VOICE_MARGIN_DB)
+
+    def test_effects_only_in_a_gap_are_not_measured_against_speech(self):
+        narration, sample_rate = self.speech_fixture()
+        speech = mix.SpeechAnalysis(narration, sample_rate)
+        effects = np.zeros(len(narration))
+        effects[int(1.4 * sample_rate):int(1.5 * sample_rate)] = 0.9
+        self.assertEqual(mix.sfx_voice_margin(effects, narration, speech), (None, None))
+        self.assertIs(mix.limit_effects_under_voice(effects, narration, speech), effects)
+
+    def test_margin_gate_fails_the_run_when_effects_crowd_the_voice(self):
+        narration, _ = self.speech_fixture()
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            _, output, _ = self.run_mixer(directory, narration, [])
+            arguments = ["mix.py", "--project", str(directory / "project-'#"), "--events", str(directory / "sfx.json"),
+                         "--out", str(directory / "crowded.wav")]
+            (directory / "sfx.json").write_text(json.dumps([{"name": "slam", "t": 0.3, "gain": 1}]))
+            # Bypassing the limiter proves the gate itself catches a crowded voice.
+            with patch.object(sys, "argv", arguments), patch.object(mix, "limit_effects_under_voice", side_effect=lambda effects, *_: effects), \
+                    redirect_stdout(io.StringIO()), self.assertRaisesRegex(SystemExit, "effects come within .* of the narration peak at 0"):
+                mix.main()
+
+    def run_mixer(self, directory, narration, events, extra=()):
         project = directory / "project-'#"
         audio = project / "audio"
         audio.mkdir(parents=True, exist_ok=True)
@@ -103,7 +170,7 @@ class MixerTests(unittest.TestCase):
         output = directory / "mix.wav"
         stems = directory / "stems"
         result = subprocess.run([sys.executable, TOOL, "--project", project, "--events", event_file,
-                                 "--out", output, "--stems", stems], capture_output=True, text=True)
+                                 "--out", output, "--stems", stems, *extra], capture_output=True, text=True)
         return result, output, stems
 
     def test_cli_writes_master_and_stems_with_and_without_events(self):
@@ -128,6 +195,36 @@ class MixerTests(unittest.TestCase):
                 self.assertEqual(len(effects), len(narration))
                 np.testing.assert_allclose(master, narration + music + effects, atol=5e-7)
                 self.assertEqual(np.max(np.abs(effects)) == 0, not events)
+
+    def test_cli_music_mute_silences_the_music_stem_without_boosting_the_rest(self):
+        narration, sample_rate = self.speech_fixture()
+        events = [{"name": "pop", "t": 1.4, "gain": 1}, {"name": "slam", "t": 0.3, "gain": 1}]
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            plain, _, plain_stems = self.run_mixer(directory / "plain", narration, events)
+            muted, output, muted_stems = self.run_mixer(directory / "muted", narration, events, ["--music-mute", "2.0-2.5"])
+            for result in (plain, muted):
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("music muted: 2-2.5 s", muted.stdout)
+            self.assertRegex(muted.stdout, r"effects under voice: min margin 1[2-9]\.\d dB")
+            plain_music, _ = sf.read(plain_stems / "music.wav")
+            muted_music, _ = sf.read(muted_stems / "music.wav")
+            inside = slice(int(2.0 * sample_rate), int(2.5 * sample_rate))
+            self.assertGreater(np.abs(plain_music[inside]).max(), 1e-3)
+            np.testing.assert_array_equal(muted_music[inside], 0)
+            outside = np.ones(len(narration), bool)
+            outside[int(1.97 * sample_rate):int(2.53 * sample_rate)] = False
+            np.testing.assert_allclose(muted_music[outside], plain_music[outside], atol=1e-6)
+            master, _ = sf.read(output)
+            effects, _ = sf.read(muted_stems / "effects.wav")
+            np.testing.assert_allclose(master, narration + muted_music + effects, atol=5e-7)
+        for bad in ("2-1", "1-1", "x-2", "-1-2"):
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as temporary:
+                result, output, _ = self.run_mixer(Path(temporary), narration, [], [f"--music-mute={bad}"])
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("music mute span", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertFalse(output.exists())
 
     def test_cli_fails_clearly_on_bad_narration(self):
         fixtures = [(np.zeros(0), "empty"), (np.zeros(24000), "silent"),
