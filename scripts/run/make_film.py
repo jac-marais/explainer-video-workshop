@@ -2,6 +2,7 @@
 """Build one language of a prepared explainer film, running the steps from --from through --to."""
 import argparse
 import json
+import math
 from pathlib import Path
 import shlex
 import subprocess
@@ -138,11 +139,15 @@ def main():
         parser.error("--key-script needs --key-language")
     if STEPS.index(args.stop) < STEPS.index(args.start):
         parser.error("--to must not come before --from")
+    if not math.isfinite(args.fps) or args.fps <= 0:
+        parser.error("--fps must be a finite positive number")
     renders = STEPS.index(args.start) <= STEPS.index("render") <= STEPS.index(args.stop)
     if args.renderer == "hyperframes" and renders and args.hf is None:
         parser.error("--renderer hyperframes needs --hf")
     if args.renderer == "seek" and args.composition != ".":
         parser.error("--renderer seek renders index.html directly and does not support --composition")
+    if args.renderer == "seek" and args.size != "1920x1080":
+        parser.error("--renderer seek renders at 1920x1080 and does not support --size")
     if args.renderer == "seek" and extra:
         parser.error("arguments after -- are only supported with --renderer hyperframes")
     if args.mix is not None and STEPS.index(args.start) < STEPS.index("render"):
@@ -154,10 +159,10 @@ def main():
     timing, words = audio / "timing.json", audio / "words.json"
     captions, cues = audio / "captions.json", audio / "cues.json"
     master = args.mix or audio / "narration.wav"
-    silent = args.out.with_name(f"{args.out.stem}.silent.mp4")
     if renders and args.out.exists():
         raise ValueError(f"{args.out} exists; choose a new --out before rerendering")
-    if renders and args.renderer == "seek" and silent.exists():
+    silent = args.out.with_name(f"{args.out.stem}.silent.mp4") if renders and args.renderer == "seek" else None
+    if silent is not None and silent.exists():
         raise ValueError(f"{silent} exists; remove it or choose a new --out before rerendering")
     if not (args.project / "index.html").is_file():
         raise ValueError("project needs an existing index.html composition")
@@ -206,7 +211,7 @@ def main():
             duration = json.loads(timing.read_text())["duration"] + args.tail
             if args.renderer == "seek":
                 execute(["node", SCRIPTS / "film/render-seek.mjs", "--project", args.project,
-                         "--fps", args.fps, silent], heavy=True)
+                         "--page", "index.html", "--fps", args.fps, silent], heavy=True)
                 execute([sys.executable, SCRIPTS / "film/render.py", "--skip-render", silent,
                          "--out", args.out, "--narration", master, "--expect-seconds", duration], heavy=True)
                 silent.unlink(missing_ok=True)

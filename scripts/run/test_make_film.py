@@ -1,4 +1,6 @@
 """Verify pipeline order, restart boundaries and failure handling without synthesis or rendering."""
+import contextlib
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -253,12 +255,19 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(fast[fast.index("--max-gap") + 1], "3")
         self.assertEqual(fast[fast.index("--holds") + 1], "2-5")
 
-    def test_hf_is_required_only_when_hyperframes_renders(self):
-        no_hf = [item for item in self.argv if item not in ("--hf", "/tmp/invented-hf")]
-        with patch.object(sys, "argv", no_hf + ["--from", "render"]), patch.object(film, "execute") as execute:
-            with self.assertRaises(SystemExit):
+    def assert_parser_error(self, argv, expected):
+        stderr = io.StringIO()
+        with patch.object(sys, "argv", argv), patch.object(film, "execute") as execute, \
+                contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as raised:
                 film.main()
             execute.assert_not_called()
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn(expected, stderr.getvalue())
+
+    def test_hf_is_required_only_when_hyperframes_renders(self):
+        no_hf = [item for item in self.argv if item not in ("--hf", "/tmp/invented-hf")]
+        self.assert_parser_error(no_hf + ["--from", "render"], "--renderer hyperframes needs --hf")
         for suffix in (["--to", "data"], ["--from", "check"]):
             with self.subTest(suffix=suffix), patch.object(sys, "argv", no_hf + suffix), \
                     patch.object(film, "execute") as execute:
@@ -282,6 +291,7 @@ class RunnerTests(unittest.TestCase):
         check_cmd = [str(item) for item in calls[2].args[0]]
         self.assertEqual(seek_cmd[:2], ["node", str(film.SCRIPTS / "film/render-seek.mjs")])
         self.assertEqual(seek_cmd[seek_cmd.index("--project") + 1], str(self.root))
+        self.assertEqual(seek_cmd[seek_cmd.index("--page") + 1], "index.html")
         self.assertEqual(seek_cmd[seek_cmd.index("--fps") + 1], "24.0")
         self.assertEqual(seek_cmd[-1], str(silent))
         self.assertEqual(mux_cmd[1], str(film.SCRIPTS / "film/render.py"))
@@ -292,6 +302,19 @@ class RunnerTests(unittest.TestCase):
         self.assertNotIn("--hf", mux_cmd)
         self.assertEqual(check_cmd[1], str(film.SCRIPTS / "film/check_film.py"))
         self.assertFalse(silent.exists())
+
+    def test_seek_renderer_ignores_hf_and_handles_out_naming(self):
+        for name, expected_silent in (("film.v2.mp4", "film.v2.silent.mp4"), ("film", "film.silent.mp4")):
+            out = self.root / name
+            argv = [str(out) if item == str(self.root / "film.mp4") else item for item in self.argv]
+            with self.subTest(out=name), patch.object(sys, "argv", argv + ["--renderer", "seek", "--from", "render", "--to", "render"]), \
+                    patch.object(film, "execute") as execute:
+                film.main()
+            seek_cmd = [str(item) for item in execute.call_args_list[0].args[0]]
+            mux_cmd = [str(item) for item in execute.call_args_list[1].args[0]]
+            self.assertEqual(seek_cmd[-1], str(self.root / expected_silent))
+            self.assertEqual(mux_cmd[mux_cmd.index("--skip-render") + 1], str(self.root / expected_silent))
+            self.assertNotIn("--hf", mux_cmd)
 
     def test_seek_renderer_with_mix_checks_mix_then_muxes_it(self):
         no_hf = [item for item in self.argv if item not in ("--hf", "/tmp/invented-hf")]
@@ -307,9 +330,17 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(calls[2][calls[2].index("--narration") + 1], str(mix))
         self.assertEqual(calls[3][calls[3].index("--narration") + 1], str(mix))
 
-    def test_seek_renderer_keeps_silent_on_mux_failure_and_refuses_leftover_silent(self):
+    def test_seek_renderer_failure_and_existing_output_guards(self):
         no_hf = [item for item in self.argv if item not in ("--hf", "/tmp/invented-hf")]
         silent = self.root / "film.silent.mp4"
+        def fail_seek(command, heavy=False):
+            raise subprocess.CalledProcessError(1, command)
+        with patch.object(sys, "argv", no_hf + ["--renderer", "seek", "--from", "render"]), \
+                patch.object(film, "execute", side_effect=fail_seek) as execute:
+            with self.assertRaises(subprocess.CalledProcessError):
+                film.main()
+            self.assertEqual(execute.call_count, 1)
+
         def fail_mux(command, heavy=False):
             if any(str(item).endswith("render-seek.mjs") for item in command):
                 silent.write_bytes(b"silent-mp4")
@@ -326,15 +357,36 @@ class RunnerTests(unittest.TestCase):
                 film.main()
             execute.assert_not_called()
 
-    def test_seek_renderer_rejects_composition_and_extra_args(self):
-        no_hf = [item for item in self.argv if item not in ("--hf", "/tmp/invented-hf")]
-        for extra in (["--renderer", "seek", "--composition", "sub"],
-                      ["--renderer", "seek", "--from", "render", "--", "--quality", "draft"]):
-            with self.subTest(extra=extra), patch.object(sys, "argv", no_hf + extra), \
+        # A leftover .silent.mp4 must not block non-render seek runs or HyperFrames renders.
+        for argv in (no_hf + ["--renderer", "seek", "--from", "check"],
+                     no_hf + ["--renderer", "seek", "--to", "data"],
+                     self.argv + ["--renderer", "hyperframes", "--from", "render"]):
+            with self.subTest(argv=argv[-4:]), patch.object(sys, "argv", argv), \
                     patch.object(film, "execute") as execute:
-                with self.assertRaises(SystemExit):
-                    film.main()
-                execute.assert_not_called()
+                film.main()
+                self.assertTrue(execute.called)
+
+        silent.unlink()
+        (self.root / "film.mp4").write_bytes(b"existing")
+        with patch.object(sys, "argv", no_hf + ["--renderer", "seek", "--from", "render"]), \
+                patch.object(film, "execute") as execute:
+            with self.assertRaisesRegex(ValueError, r"film\.mp4 exists"):
+                film.main()
+            execute.assert_not_called()
+
+    def test_seek_renderer_rejects_unsupported_options_and_invalid_fps(self):
+        no_hf = [item for item in self.argv if item not in ("--hf", "/tmp/invented-hf")]
+        for extra, expected in (
+            (["--renderer", "seek", "--composition", "sub"], "does not support --composition"),
+            (["--renderer", "seek", "--size", "3840x2160"], "does not support --size"),
+            (["--renderer", "seek", "--from", "render", "--", "--quality", "draft"], "only supported with --renderer hyperframes"),
+            (["--fps", "0"], "--fps must be a finite positive number"),
+            (["--fps=-24"], "--fps must be a finite positive number"),
+            (["--fps", "nan"], "--fps must be a finite positive number"),
+            (["--fps", "inf"], "--fps must be a finite positive number"),
+        ):
+            with self.subTest(extra=extra):
+                self.assert_parser_error(no_hf + extra, expected)
 
     def test_execute_wraps_command_without_a_shell(self):
         with patch.object(film.subprocess, "run") as run:
