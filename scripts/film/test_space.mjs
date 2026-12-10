@@ -108,48 +108,84 @@ test('points behind the camera or before the near plane are not visible', () => 
   assert.equal(at(tilted, [960, 540 + tilted.distance * 2, 0]).visible, false);
   assert.equal(at(tilted, [960, 540 + tilted.distance * 0.5, 0]).visible, true);
   assert.equal(projectPoint(plan, [960, 540, plan.distance - 5], { near: 1 }).visible, true);
+  assert.equal(projectPoint(plan, [960, 540, plan.distance - NEAR]).visible, true);
+  assert.equal(projectPoint(plan, [960, 540, plan.distance - space.FAR]).visible, true);
   assert.equal(projectPoint(plan, [960, 540, plan.distance - space.FAR - 1]).visible, false);
+  // Off-screen points in front of the near plane still project with visible: true.
+  const offscreen = at(plan, [3000, -400, 0]);
+  assert.equal(offscreen.visible, true);
+  close(offscreen.x, 3000, 1e-6);
+  close(offscreen.y, -400, 1e-6);
 });
 
 test('custom frame sizes scale the projection', () => {
-  const p = projectPoint(cameraPose(PLAN, { aspect: 1 }), [960, 540], { width: 1000, height: 1000 });
-  close(p.x, 500, 1e-9);
-  close(p.y, 500, 1e-9);
+  const pose = cameraPose({ x: 960, y: 540, width: 1000, tilt: 0, yaw: 0 }, { aspect: 1 });
+  const center = projectPoint(pose, [960, 540], { width: 500, height: 500 });
+  close(center.x, 250, 1e-9);
+  close(center.y, 250, 1e-9);
+  // 250 plate units right and 100 down map to half-scale on a 500 x 500 frame.
+  const offset = projectPoint(pose, [960 + 250, 540 + 100], { width: 500, height: 500 });
+  close(offset.x, 375, 1e-6);
+  close(offset.y, 300, 1e-6);
 });
 
-test('views and points are validated', () => {
+test('views and points are validated and converted to world space', () => {
   assert.deepEqual(checkView({ x: 1, y: 2, width: 3 }), { x: 1, y: 2, width: 3, tilt: 0, yaw: 0 });
   for (const bad of [null, 'wide', {}, { ...PLAN, x: NaN }, { ...PLAN, y: Infinity }, { ...PLAN, width: 0 }, { ...PLAN, width: -5 },
     { ...PLAN, width: '100' }, { ...PLAN, tilt: -1 }, { ...PLAN, tilt: TILT_MAX + 0.01 }, { ...PLAN, tilt: 90 }, { ...PLAN, yaw: NaN }]) {
     assert.throws(() => cameraPose(bad), /space:/);
   }
   assert.deepEqual(checkPoint([1, 2]), [1, 2, 0]);
+  assert.deepEqual(space.toWorld([10, 25]), [10, -25, 0]);
+  assert.deepEqual(space.toWorld([10, 25, 40]), [10, -25, 40]);
+  assert.deepEqual(space.lerpPoint([0, 10, 20], [100, 30, 60], 0.25), [25, 15, 30]);
   for (const bad of [[1], [1, 2, 3, 4], [1, NaN], [1, 2, '3'], 'x', null]) assert.throws(() => checkPoint(bad), /space:/);
   assert.throws(() => projectPoint(cameraPose(PLAN), [NaN, 0]), /space:/);
 });
 
 test('channels sample eased moves in order and reject overlaps', () => {
-  const linear = (p) => p, keys = [];
+  const linear = (p) => p, mix = (a, b, p) => a + (b - a) * p;
+  assert.equal(sampleKeys(7, [], 2.5, mix), 7);
+  const keys = [];
   assert.equal(addKey(keys, { at: 1, dur: 2, to: 10, ease: linear }), 3);
   addKey(keys, { at: 3, dur: 0, to: 20, ease: linear });
+  addKey(keys, { at: 3, dur: 0, to: 25, ease: linear });
   addKey(keys, { at: 5, dur: 1, to: 30, ease: (p) => p * p });
-  const mix = (a, b, p) => a + (b - a) * p;
-  const values = [0, 1, 2, 3, 4, 5.5, 6, 9].map((t) => sampleKeys(0, keys, t, mix));
-  assert.deepEqual(values, [0, 0, 5, 20, 20, 22.5, 30, 30]);
+  // Floating-point adjacent segments within 1e-9 are accepted.
+  addKey(keys, { at: 6 - 5e-10, dur: 1, to: 40, ease: linear });
+  const values = [-1, 0, 1, 2, 3, 4, 5.5, 7, 9].map((t) => sampleKeys(0, keys, t, mix));
+  assert.deepEqual(values, [0, 0, 0, 5, 25, 25, 26.25, 40, 40]);
+  close(sampleKeys(0, keys, 6, mix), 30, 1e-7);
   // Seek order cannot change a sample because sampling is a pure function of time.
   assert.equal(sampleKeys(0, keys, 2, mix), 5);
   assert.throws(() => addKey(keys, { at: 5.5, dur: 1, to: 1, ease: linear }), /before the previous move/);
+  // Earlier non-overlapping moves added out of chronological order are also rejected.
+  assert.throws(() => addKey(keys, { at: 0, dur: 0.5, to: 1, ease: linear }), /before the previous move/);
+  // Moves starting at time 0 handle both instant cuts and timed moves.
+  const atZeroCut = [];
+  addKey(atZeroCut, { at: 0, dur: 0, to: 9, ease: linear });
+  assert.equal(sampleKeys(0, atZeroCut, 0, mix), 9);
+  const atZeroMove = [];
+  addKey(atZeroMove, { at: 0, dur: 2, to: 10, ease: linear });
+  assert.deepEqual([0, 1, 2].map((t) => sampleKeys(0, atZeroMove, t, mix)), [0, 5, 10]);
   for (const bad of [{ at: -1, dur: 1 }, { at: 7, dur: -1 }, { at: NaN, dur: 1 }, { at: 7, dur: Infinity }]) {
     assert.throws(() => addKey(keys, { ...bad, to: 0, ease: linear }), /space:/);
   }
   assert.throws(() => addKey(keys, { at: 7, dur: 1, to: 0 }), /ease function/);
 });
 
-test('camera views interpolate with geometric zoom', () => {
+test('camera views interpolate with geometric zoom and clamp overshooting tilt', () => {
   const a = { x: 0, y: 0, width: 400, tilt: 0, yaw: -10 }, b = { x: 100, y: 50, width: 1600, tilt: 40, yaw: 30 };
   assert.deepEqual(lerpView(a, b, 0), a);
   assert.deepEqual(lerpView(a, b, 1), b);
   const mid = lerpView(a, b, 0.5);
   assert.deepEqual([mid.x, mid.y, mid.tilt, mid.yaw], [50, 25, 20, 10]);
   close(mid.width, 800, 1e-9);
+  // Overshooting eases (p < 0 or p > 1) keep tilt inside 0..TILT_MAX so cameraPose never throws.
+  const under = lerpView({ ...PLAN, tilt: 50 }, { ...PLAN, tilt: 0 }, 1.2);
+  assert.equal(under.tilt, 0);
+  assert.ok(cameraPose(under).distance > 0);
+  const over = lerpView({ ...PLAN, tilt: 20 }, { ...PLAN, tilt: TILT_MAX }, 1.25);
+  assert.equal(over.tilt, TILT_MAX);
+  assert.ok(cameraPose(over).distance > 0);
 });

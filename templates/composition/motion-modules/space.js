@@ -9,12 +9,13 @@
 // frame centre. width is the horizontal span visible through that point, in plate units. tilt is the pitch
 // away from straight down, from 0 (plan view) to 80 degrees, so the camera never reaches the horizon or flips.
 // yaw is the azimuth in degrees; positive yaw orbits the camera toward +x. Width interpolates geometrically,
-// so zooms feel even. The view passed to create() is the camera at time 0. Moves on one channel must not
-// overlap; ease is a style token name (default --ease-standard) or a function of progress.
+// so zooms feel even. The view passed to create() is the camera at time 0. Moves on one channel must be
+// added in chronological order without overlapping; dur defaults to 0, and ease is a style token name
+// (default --ease-standard) or a function of progress.
 //
-// Objects. S.place(object, x, y, z) sets an object's rest position; S.move(object, at, [x, y, z], { dur, ease })
-// moves it later. Both are timeline channels, so any seek order yields the same frame. Toggle visibility or
-// material values with tl.set, which GSAP replays exactly.
+// Objects. S.place(object, x, y, z = 0) sets an object's rest position; S.move(object, at, [x, y, z], { dur = 0, ease })
+// moves it later. Camera and object moves are timeline channels, so any seek order yields the same frame. Toggle
+// visibility or material values with tl.set, which GSAP replays exactly.
 //
 // Labels. S.label(id, text, [x, y, z], { dx, dy, hide }) adds an HTML label in an overlay above the canvas.
 // Every render projects its anchor to frame pixels and centres the label there, offset by (dx, dy) pixels,
@@ -74,9 +75,10 @@
   };
 
   const lerp = (a, b, p) => a + (b - a) * p;
+  const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
   const lerpView = (a, b, p) => ({
     x: lerp(a.x, b.x, p), y: lerp(a.y, b.y, p), width: a.width * (b.width / a.width) ** p,
-    tilt: lerp(a.tilt, b.tilt, p), yaw: lerp(a.yaw, b.yaw, p),
+    tilt: clamp(lerp(a.tilt, b.tilt, p), 0, TILT_MAX), yaw: lerp(a.yaw, b.yaw, p),
   });
   const lerpPoint = (a, b, p) => [lerp(a[0], b[0], p), lerp(a[1], b[1], p), lerp(a[2], b[2], p)];
 
@@ -118,8 +120,9 @@
         if (film.space.S) throw new Error("space: create() runs once per film");
         const host = document.getElementById(sceneId);
         if (!host || !host.classList.contains("scene")) throw new Error(`space: no section.scene #${sceneId}`);
-        const canvas = host.appendChild(document.createElement("canvas"));
+        const canvas = document.createElement("canvas");
         canvas.className = "space-canvas";
+        host.prepend(canvas);
         const overlay = host.appendChild(document.createElement("div"));
         overlay.className = "space-labels";
 
@@ -170,9 +173,12 @@
             await Promise.all(pending);
             await document.fonts.ready;
             // A fresh timeline sits at 0, so a seek to 0 would not apply its time-0 sets without this forced render.
-            film.tl.render(0, false, true);
+            film.tl.render(0, true, true);
             S.render(0);
-            const probe = [start.x + start.width / 4, start.y, 0], mine = projectPoint(pose, probe);
+            const depth = clamp(pose.distance, NEAR * 2, FAR / 2);
+            const worldProbe = add(pose.eye, add(scale(pose.back, -depth), add(scale(pose.right, depth * 0.1), scale(pose.up, depth * 0.08))));
+            const probe = [worldProbe[0], -worldProbe[1], worldProbe[2]];
+            const mine = projectPoint(pose, probe);
             const theirs = new THREE.Vector3(...toWorld(probe)).project(camera);
             const error = Math.hypot(mine.x - ((theirs.x + 1) / 2) * PLATE_W, mine.y - ((1 - theirs.y) / 2) * PLATE_H);
             if (!(error < 0.5)) throw new Error(`space: label projection is ${error.toFixed(2)} px from Three.js`);

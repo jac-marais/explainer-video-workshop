@@ -39,13 +39,13 @@
     ink.lineWidth = 3;
     for (let k = 0; k <= 256; k += 64) { ink.strokeRect(k, -2, 0, 260); ink.strokeRect(-2, k, 260, 0); }
     const floorMaterial = matte(color("--bg"));
-    S.loadTexture(tile.toDataURL("image/png")).then((texture) => {
+    S.track(S.loadTexture(tile.toDataURL("image/png")).then((texture) => {
       texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-      texture.repeat.set(10, 6);
+      texture.repeat.set(10, 7);
       floorMaterial.map = texture;
       floorMaterial.needsUpdate = true;
-    });
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(4800, 2880), floorMaterial);
+    }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(4800, 3360), floorMaterial);
     floor.receiveShadow = true;
     S.scene.add(S.place(floor, 960, 540));
 
@@ -110,7 +110,7 @@
     S.cam(minute, { x: 1120, y: 600, width: 1900, tilt: 52, yaw: 6 }, { dur: (together - minute) * 0.7 });
     film.reveal("#s01-each", minute + 0.5);
     film.hide("#s01-each", together);
-    film.reveal("#s01-sum", together + 0.2);
+    film.reveal("#s01-sum", together + film.seconds("--dur-fast"));
     S.cam(together, { x: 1000, y: 600, width: 2000, tilt: 46, yaw: 0 }, { dur: 1.2 });
     const half = (busy - together) / 2;
     trip(1, together, half, true);
