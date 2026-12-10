@@ -11,7 +11,7 @@ the signal); integrated loudness of one channel within 1 LU of -16 LUFS (the wor
 mono narration that way) and true peak at most -1 dBTP; frame count against duration x fps; blank
 black (over --max-black) pictures, and pictures frozen above the caption band (over --max-still), outside
 the declared holds, plus the share of runtime spent still. The motion gate of measure_motion.py always
-prints its metrics, and fails the film only with --pacing fast.
+runs above --caption-band, prints its metrics, and fails the film only with --pacing fast.
 With --narration: duration against the narration (plus --tail if given), the loudness delta, and
 silence edges within one frame of the master's, where a few may miss. With --captions: each cue is visible in the caption
 band and the band changes within one frame of its start and end, except --uncaptioned cues such as title cards. With --sheet and --timing: one
@@ -42,6 +42,12 @@ def run(cmd, check=True, text=True):
 def probe(path):
     out = run(["ffprobe", "-v", "error", "-count_packets", "-show_streams", "-show_format", "-of", "json", str(path)]).stdout
     return json.loads(out)
+
+
+def run_motion_gate(film, caption_band):
+    return subprocess.call([sys.executable, str(Path(__file__).with_name("measure_motion.py")),
+                            str(film), "--caption-band", caption_band],
+                           stdin=subprocess.DEVNULL)
 
 
 def stream(info, kind):
@@ -352,9 +358,7 @@ def main():
         timing = json.loads(a.timing.read_text())
         rep["sheets"] = contact_sheets(a.film, timing, fps, nframes, a.sheet)
 
-    motion = subprocess.call([sys.executable, str(Path(__file__).with_name("measure_motion.py")),
-                              str(a.film), "--caption-band", a.caption_band],
-                             stdin=subprocess.DEVNULL)
+    motion = run_motion_gate(a.film, a.caption_band)
     rep["motion_gate"] = {"pacing": a.pacing, "exit": motion}
     if motion == 2 or (motion and a.pacing == "fast"):
         fails.append("motion gate failed; see motion metrics above")

@@ -10,7 +10,7 @@ Sentence cues such as `On s03-02` or `On s03-02+0.4` use timing.json sentence bo
 The suffix is a fraction from 0 to 1; missing sentences always fail.
 A quoted cue that matches nothing gets null times, is listed on stderr, and fails the run under --strict.
 
-Every run prints the longest cue-free span per scene (counting from 0 to the first cue and from the last cue to the end).
+Every run prints the longest cue-free span per scene (counting from 0 to the first cue in the first scene, from each scene's start and end for interior scenes, and from the last cue to the end of the film).
 Pass --max-gap SECONDS to exit 1 when any scene exceeds that limit outside declared --holds (S-E,S-E in film seconds).
 
 Tokens compare after NFKC/casefold, keeping Unicode letters, marks and numbers, so `A-C-P` and `ACP` are the same word.
@@ -73,8 +73,8 @@ def parse_holds(spec):
             start, end = float(parts[0]), float(parts[1])
         except ValueError:
             raise ValueError(f"invalid hold span {item!r}; use S-E,S-E in film seconds")
-        if not (math.isfinite(start) and math.isfinite(end) and 0 <= start <= end):
-            raise ValueError(f"invalid hold span {item!r}; start and end must be finite with 0 <= start <= end")
+        if not (math.isfinite(start) and math.isfinite(end) and 0 <= start < end):
+            raise ValueError(f"invalid hold span {item!r}; start and end must be finite with 0 <= start < end")
         holds.append((start, end))
     return sorted(holds)
 
@@ -82,6 +82,8 @@ def parse_holds(spec):
 def outside_holds(span, holds):
     pieces = [span]
     for hs, he in holds:
+        if he <= hs:
+            continue
         nxt = []
         for a, b in pieces:
             if he <= a or hs >= b:
@@ -103,11 +105,12 @@ def scene_cue_gaps(scenes, rows, holds=(), duration=None):
     for r in rows:
         if r["start"] is not None:
             by_scene.setdefault(r["scene"], []).append(float(r["start"]))
+    ordered = sorted(scenes, key=lambda sc: (float(sc["start"]), float(sc["end"])))
     gaps = []
-    for idx, sc in enumerate(scenes):
+    for idx, sc in enumerate(ordered):
         sid = sc["id"]
         lo = 0.0 if idx == 0 else float(sc["start"])
-        hi = max(float(sc["end"]), float(duration)) if (idx == len(scenes) - 1 and duration is not None) else float(sc["end"])
+        hi = max(float(sc["end"]), float(duration)) if (idx == len(ordered) - 1 and duration is not None) else float(sc["end"])
         if hi < lo:
             hi = lo
         pts = [lo] + sorted(min(max(t, lo), hi) for t in by_scene.get(sid, [])) + [hi]
@@ -133,7 +136,10 @@ def main():
     args = ap.parse_args()
     if args.max_gap is not None and (not math.isfinite(args.max_gap) or args.max_gap <= 0):
         ap.error("--max-gap must be a positive number")
-    holds = parse_holds(args.holds)
+    try:
+        holds = parse_holds(args.holds)
+    except ValueError as exc:
+        ap.error(str(exc))
 
     aliases = {}
     if args.aliases:

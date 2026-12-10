@@ -167,7 +167,7 @@ An accepted pilot is production evidence for that scene. It does not prove a ful
 
 ### 8. Run machine checks and bounded checkpoints
 
-Before rendering, `scripts/audio/cues.py` reports the longest cue-free span in each scene (counting from 0 to the first cue and from the last cue to the end, outside declared `--holds`). `make_film.py` passes `--max-gap 3` under `--pacing fast` so cue gaps over 3 s fail before Chromium runs; on `measured` pacing the report is advisory (`S-TC-010`).
+Before rendering, `scripts/audio/cues.py` reports the longest cue-free span in each scene outside declared `--holds` (its docstring owns the span boundaries and flags). `make_film.py` passes `--max-gap 3` under `--pacing fast` so cue gaps over 3 s fail before Chromium runs; on `measured` pacing the report is advisory (S-TC-010).
 
 After rendering, two picture-motion gates inspect the pixels above the caption band:
 

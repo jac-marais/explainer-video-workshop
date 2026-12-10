@@ -11,12 +11,12 @@ MEASURE_SCRIPT = Path(__file__).resolve().with_name("measure_motion.py")
 
 
 class MeasureMotionTests(unittest.TestCase):
-    def test_crop_height_for_parses_and_validates(self):
-        self.assertIsNone(measure_motion.crop_height_for(None))
-        self.assertEqual(measure_motion.crop_height_for("120,870,1680,120"), 870)
-        for bad in ("120,870,1680", "120,0,1680,120", "-1,870,1680,120", "a,b,c,d"):
+    def test_parse_caption_band_validates_syntax(self):
+        self.assertIsNone(measure_motion.parse_caption_band(None))
+        self.assertEqual(measure_motion.parse_caption_band("120,870,1680,120"), (120, 870, 1680, 120))
+        for bad in ("", "120,870,1680", "120,0,1680,120", "-1,870,1680,120", "a,b,c,d"):
             with self.assertRaises(ValueError, msg=bad):
-                measure_motion.crop_height_for(bad)
+                measure_motion.parse_caption_band(bad)
 
     def test_caption_band_crop_prevents_caption_swaps_resetting_still_runs(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -36,6 +36,14 @@ class MeasureMotionTests(unittest.TestCase):
                 stdin=subprocess.DEVNULL, check=True,
             )
 
+            # Without --caption-band, caption swaps reset the 5s frozen picture so near-still falsely passes
+            uncropped = subprocess.run(
+                [sys.executable, str(MEASURE_SCRIPT), str(mp4)],
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+            )
+            self.assertRegex(uncropped.stdout, r"near-still run\s+1\.00s\s+< 3s\s+PASS")
+
+            # With --caption-band, only rows above y=870 are measured so the 5s freeze fails
             cropped = subprocess.run(
                 [sys.executable, str(MEASURE_SCRIPT), str(mp4), "--caption-band", "120,870,1680,120"],
                 stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
@@ -43,11 +51,12 @@ class MeasureMotionTests(unittest.TestCase):
             self.assertEqual(cropped.returncode, 1)
             self.assertRegex(cropped.stdout, r"near-still run\s+5\.00s\s+< 3s\s+FAIL")
 
-            bad = subprocess.run(
-                [sys.executable, str(MEASURE_SCRIPT), str(mp4), "--caption-band", "bad"],
-                stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
-            )
-            self.assertEqual(bad.returncode, 2)
+            for bad_band in ("", "bad", "120,1080,1680,120", "120,1000,1680,120", "300,870,1680,120"):
+                bad = subprocess.run(
+                    [sys.executable, str(MEASURE_SCRIPT), str(mp4), "--caption-band", bad_band],
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(bad.returncode, 2, (bad_band, bad.stdout, bad.stderr))
 
 
 if __name__ == "__main__":
