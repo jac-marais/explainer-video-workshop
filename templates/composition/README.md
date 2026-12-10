@@ -15,6 +15,8 @@ Copy this HyperFrames starter into a run and write its scenes. The shared files 
 | `figure-modules/hairline.js`, `.css`, `HAIRLINE-LICENSE.txt` | See [Figure modules](#figure-modules). | Keep them unchanged. |
 | `motion-modules/stage.js`, `.css` | See [Motion modules](#motion-modules). | Keep them unchanged. |
 | `stage-example.html` | It supplies a stage scene to adapt. | Follow [Motion modules](#motion-modules). |
+| `motion-modules/space.js`, `.css` | See [Motion modules](#motion-modules). | Keep them unchanged. |
+| `space-example.html` | It supplies a 2.5D space scene to adapt. | Follow [Motion modules](#motion-modules). |
 
 Link each optional module's `.css` in `<head>` and load its `.js` after `film.js`. `startFilm()` applies brand, figure and motion modules in that order, before scene code. [film.js](film.js) owns missing-module errors.
 
@@ -22,7 +24,7 @@ Link each optional module's `.css` in `<head>` and load its `.js` after `film.js
 
 1. Copy the folder with `mkdir -p outputs/<topic>/project && cp -R templates/composition/. outputs/<topic>/project/`.
 2. Replace `tokens.css` with the unchanged `css` block under "Tokens" in the chosen `brands/<brand>.md`. Copy the fonts named in its "Assets and licenses" table under the [caption font contract](#caption-layout). Each brand file owns its faces and sources, so the workshop does not ship them. Keep the placeholder for the neutral default.
-3. Put GSAP in `vendor/gsap.min.js`. Install it beside the HyperFrames CLI with `npm install gsap@3.14.2` and copy `node_modules/gsap/dist/gsap.min.js`. GSAP's own license (`gsap.com/standard-license`) covers that file, so the workshop does not ship it.
+3. Put GSAP in `vendor/gsap.min.js`. Install it beside the HyperFrames CLI with `npm install gsap@3.14.2` and copy `node_modules/gsap/dist/gsap.min.js`. GSAP's own license (`gsap.com/standard-license`) covers that file, so the workshop does not ship it. For the `space` module, also run `npm install three@0.174.0` in the project; `space-example.html`'s import map loads `./node_modules/three/build/three.module.js`, so nothing is vendored.
 4. See [scripts/film/build_data.py](../../scripts/film/build_data.py) for `data.js`, `--estimate` and `--audio`. [M1](../production-prompt.md) supplies the measured inputs.
 5. Before a voice exists, write a silent `audio/narration.wav` as long as the estimate, because lint fails on a missing audio file. Run `ffmpeg -f lavfi -i anullsrc=r=48000:cl=mono -t SECONDS -c:a pcm_s16le audio/narration.wav`. `narrate_film.py` replaces it.
 
@@ -130,6 +132,8 @@ Draw each scene in one `<svg class="plate">` in a 1920 × 1080 plate space. [sta
 - Use `S.figure(id, x, y)` for the built-in character and `S.pose`, `S.rest`, `S.look`, `S.face`, `S.eyes`, `S.walk`, `S.hand(id, at)` and `S.carry(id, prop, points, t0, t1)` to act it out. For another character, copy `S.figure` and its rig in `stage.js` and redraw the body while keeping its part IDs and joints.
 - Use `S.parcel`, `S.envelope`, `S.card` and `S.verdict` for props. See the source for prop IDs and hand placement.
 - Use `S.sfx(name, at)` for explicit sound cues. [scripts/README.md](../../scripts/README.md#audio) lists the capture and synthesis tools.
+
+The optional `space` module suits one 2.5D world of lit, shadowed solids on a floor under a perspective camera. To choose it, copy `space-example.html` over `index.html`, keep its links to `motion-modules/space.css` and `space.js` and its import map, and replace its scene. `startFilm({ motion: "space" })` exposes `film.space`, and `film.space.create(THREE, { scene, camera })` returns the helpers, called `S` in the example. Place meshes with `S.place` and `S.move`, frame them with `S.cam`, add HTML labels with `S.label`, and finish setup with `await S.ready()`. [space.js](motion-modules/space.js) owns the coordinate frame, camera guards, label projection, readiness and deterministic WebGL contract.
 
 ## Check
 

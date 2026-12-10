@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="film.css">
+  <link rel="stylesheet" href="motion-modules/space.css">
+  <script src="vendor/gsap.min.js"></script>
+  <script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+  <div id="root" data-composition-id="film" data-start="0" data-duration="0" data-width="1920" data-height="1080">
+    <section id="s01" class="scene"></section>
+    <audio id="narration" class="clip" src="audio/narration.wav" data-start="0" data-track-index="9"></audio>
+  </div>
+  <script src="data.js"></script>
+  <script src="film.js"></script>
+  <script src="motion-modules/space.js"></script>
+  <script type="module">
+    import * as THREE from "three";
+    const film = startFilm({ motion: "space" });
+    const S = film.space.create(THREE, { scene: "s01", camera: { x: 960, y: 600, width: 2100, tilt: 50, yaw: -8 } });
+    const color = (name, toward = "--bg", amount = 0) => new THREE.Color(film.token(name)).lerp(new THREE.Color(film.token(toward)), amount);
+    const matte = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
+    // Box origins sit on their base so S.place heights read as the surface they stand on.
+    const solid = (w, d, h, material, x, y, z = 0) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, d, h).translate(0, 0, h / 2), material);
+      mesh.castShadow = mesh.receiveShadow = true;
+      S.scene.add(mesh);
+      return S.place(mesh, x, y, z);
+    };
+
+    // The floor grid is drawn on a canvas and loaded as a texture so the page exercises S.ready().
+    const tile = Object.assign(document.createElement("canvas"), { width: 256, height: 256 });
+    const ink = tile.getContext("2d");
+    ink.fillStyle = film.token("--bg");
+    ink.fillRect(0, 0, 256, 256);
+    ink.strokeStyle = `#${color("--text-2", "--bg", 0.7).getHexString()}`;
+    ink.lineWidth = 3;
+    for (let k = 0; k <= 256; k += 64) { ink.strokeRect(k, -2, 0, 260); ink.strokeRect(-2, k, 260, 0); }
+    const floorMaterial = matte(color("--bg"));
+    S.loadTexture(tile.toDataURL("image/png")).then((texture) => {
+      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+      texture.repeat.set(10, 6);
+      floorMaterial.map = texture;
+      floorMaterial.needsUpdate = true;
+    });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(4800, 2880), floorMaterial);
+    floor.receiveShadow = true;
+    S.scene.add(S.place(floor, 960, 540));
+
+    const { toWorld } = film.space.math;
+    const sky = new THREE.HemisphereLight(0xffffff, color("--text-2"), 1.6);
+    sky.position.set(0, 0, 1);
+    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+    sun.position.set(...toWorld([500, 200, 1600]));
+    sun.target.position.set(...toWorld([960, 560, 0]));
+    sun.castShadow = true;
+    Object.assign(sun.shadow.camera, { left: -1400, right: 1400, top: 1400, bottom: -1400, near: 100, far: 4000 });
+    sun.shadow.mapSize.set(2048, 2048);
+    S.scene.add(sky, sun, sun.target);
+
+    const BENCH = (i) => 360 + i * 80, SHELF = (i) => 1390 + i * 80, LANE = 660, HOME = [960, 780, 0];
+    solid(340, 120, 90, matte(color("--text-2", "--bg", 0.55)), 440, 540);
+    solid(340, 120, 150, matte(color("--text-2", "--bg", 0.55)), 1470, 540);
+    const robot = solid(110, 80, 34, matte(color("--line", "--bg", 0.15)), ...HOME);
+    const parcels = [0, 1, 2].map((i) => {
+      const parcel = solid(64, 56, 48, matte(color("--line", "--bg", 0.72)), BENCH(i), 540, 420);
+      parcel.visible = false;
+      return parcel;
+    });
+    const ticks = [0, 1, 2].map((i) => {
+      const material = new THREE.MeshStandardMaterial({ color: color("--text-2", "--bg", 0.4), emissive: color("--emph"), emissiveIntensity: 0 });
+      const tick = new THREE.Mesh(new THREE.CylinderGeometry(22, 22, 10, 40).rotateX(Math.PI / 2).translate(0, 0, 5), material);
+      tick.receiveShadow = true;
+      S.scene.add(S.place(tick, SHELF(i), 740));
+      return material;
+    });
+
+    const cue = (words) => film.cue(`s01|${words}`);
+    const jobs = cue("Three small jobs"), minute = cue("takes a minute"), together = cue("Add them together"), busy = cue("busy for three minutes");
+    // Even segments keep a path's legs readable without per-leg timings.
+    const path = (object, t0, t1, points) => points.forEach((point, k) =>
+      S.move(object, t0 + ((t1 - t0) * k) / points.length, point, { dur: (t1 - t0) / points.length }));
+
+    film.enterScene("s01", 0);
+    S.label("s01-jobs", "3 jobs", [BENCH(1), 540, 160], { hide: true });
+    S.label("s01-each", "1 minute each", [1470, 540, 250], { hide: true });
+    S.label("s01-sum", "1 + 1 + 1", [1470, 540, 250], { hide: true });
+    S.label("s01-total", "3 minutes", [SHELF(2), 740], { dx: 220, hide: true }).classList.add("emph");
+
+    parcels.forEach((parcel, i) => {
+      film.tl.set(parcel, { visible: true }, jobs + i * 0.24);
+      S.move(parcel, jobs + i * 0.24, [BENCH(i), 540, 90], { dur: 0.5, ease: "--ease-entrance" });
+    });
+    film.reveal("#s01-jobs", jobs + 0.9);
+    film.hide("#s01-jobs", minute);
+
+    const trip = (i, t0, dur, back) => {
+      const at = (share) => t0 + dur * share, parcel = parcels[i];
+      S.move(robot, at(0), [BENCH(i), LANE, 0], { dur: dur * 0.2 });
+      path(parcel, at(0.2), at(0.3), [[BENCH(i), LANE, 90], [BENCH(i), LANE, 34]]);
+      S.move(robot, at(0.3), [SHELF(i), LANE, 0], { dur: dur * 0.4 });
+      S.move(parcel, at(0.3), [SHELF(i), LANE, 34], { dur: dur * 0.4 });
+      path(parcel, at(0.7), at(0.9), [[SHELF(i), LANE, 150], [SHELF(i), 540, 150]]);
+      film.tl.set(ticks[i], { emissiveIntensity: 1.4 }, at(0.9));
+      if (back) S.move(robot, at(0.75), HOME, { dur: dur * 0.25 });
+    };
+    trip(0, minute, together - minute, true);
+    S.cam(minute, { x: 1120, y: 600, width: 1900, tilt: 52, yaw: 6 }, { dur: (together - minute) * 0.7 });
+    film.reveal("#s01-each", minute + 0.5);
+    film.hide("#s01-each", together);
+    film.reveal("#s01-sum", together + 0.2);
+    S.cam(together, { x: 1000, y: 600, width: 2000, tilt: 46, yaw: 0 }, { dur: 1.2 });
+    const half = (busy - together) / 2;
+    trip(1, together, half, true);
+    trip(2, together + half, half, false);
+    film.hide("#s01-sum", busy);
+    S.cam(busy, { x: 1520, y: 640, width: 1150, tilt: 40, yaw: 8 }, { dur: 0.9 });
+    film.reveal("#s01-total", busy + 0.6);
+    film.exitScene("s01");
+
+    await S.ready();
+    window.__timelines = window.__timelines || {};
+    window.__timelines["film"] = film.tl;
+  </script>
+</body>
+</html>
