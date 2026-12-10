@@ -24,10 +24,10 @@ Narration, cues, captions, film data and storyboards share [audio/text_tokens.py
 
 - Use `build_data.py` for composition data. Its header owns measured and estimated timing, and the translation rules below own cue mapping.
 - Use `build_scenes.py --project DIR --template FILE [sNN ...]` to assemble scene fragments when a composition uses a page template. Its help owns placeholders, duration, closures and separate selected-scene outputs.
-- Use `render.py` through [M5](../templates/production-prompt.md). Its source owns renderer fixes, browser selection and `encoded_true_peak()` for callers mixing a master.
+- Use `render.py` through [M5](../templates/production-prompt.md). Its source owns renderer fixes, browser selection, `--skip-render` and `encoded_true_peak()` for callers mixing a master.
 - Use [stills.mjs](film/stills.mjs) for layout and pose inspection, and [sheet.py](film/sheet.py) for pose comparisons. Their help owns capture modes, outputs and guards.
 - Use [audit_frames.mjs](film/audit_frames.mjs) through [M4](../templates/production-prompt.md) to find clipped, caption-band and overlapping text in hold frames before a render. Its help owns sampling and checks.
-- Use [render-seek.mjs](film/render-seek.mjs) for the host-browser fallback. Its help owns capture ranges, retained segments and the audio post-processing command. [Write a scene](../templates/composition/README.md#write-a-scene) covers timeline registration.
+- Use [render-seek.mjs](film/render-seek.mjs) directly or through `make_film.py --renderer seek` for the host-browser route. Its help owns capture ranges, retained segments and standalone audio post-processing. [Write a scene](../templates/composition/README.md#write-a-scene) covers timeline registration.
 - Use `check_film.py` through [M5 and M6](../templates/production-prompt.md). [Step 8 of the prepare method](../methods/prepare-explainer-video.md#8-run-machine-checks-and-bounded-checkpoints) owns the motion and freeze gates.
 
 The JavaScript browser tools share [seek-browser.mjs](film/seek-browser.mjs), whose header owns browser setup, page selection, request restrictions, readiness and page errors.
@@ -39,7 +39,7 @@ The JavaScript browser tools share [seek-browser.mjs](film/seek-browser.mjs), wh
 - Use `receipts.py` through [M1 and M5](../templates/production-prompt.md) for receipt tables.
 - `runlog.py` prices sessions and appends timed phase rows to `run-state.md`.
 - `heavy COMMAND ARG...` serializes expensive work across projects and terminals under `~/.cache/explainer-video-heavy.lock`. Wrap standalone production mixes with `scripts/run/heavy` too. All participating commands must use it under the same OS account. Nested calls inherit the ancestor's lock through `EXPLAINER_VIDEO_HEAVY_LOCK`, so child commands must finish before the ancestor exits. Keep the lock file while commands are active. The [source](run/heavy) defines priority, waiting and lock release.
-- Use [make_film.py](run/make_film.py) through [One command per language](#one-command-per-language) for builds, repairs and mixes. Its help and source own input checks, step execution and failure guards. [The production milestones](../templates/production-prompt.md) supply visual work and playback review.
+- Use [make_film.py](run/make_film.py) through [One command per language](#one-command-per-language) for builds, repairs and mixes. Its help and source own input checks, renderer selection, step execution and failure guards. [The production milestones](../templates/production-prompt.md) supply visual work and playback review.
 
 ## Sentence cues and translations
 
@@ -60,7 +60,7 @@ scripts/run/make_film.py --language fr --voice VOICE_NAME \
   --out outputs/paper-garden/fr/film.mp4
 ```
 
-`make_film.py --help` describes every option, including render forwarding after a bare `--`.
+`make_film.py --help` describes every option, including `--renderer hyperframes|seek` and render forwarding after a bare `--`.
 
 Choose `--from STEP` from the changed input. Start at `narrate` after a voice or narration edit, `captions` after caption settings change, `cues` after cue edits, `data` after strings or embedded data change, `render` after a picture-only edit, or `check` to inspect an existing exact MP4. Earlier artifacts must still match their inputs because the tool does not detect stale dependencies automatically. Follow [M5](../templates/production-prompt.md) for rerender outputs and failed-file inspection. The tool's source owns `--to STEP` and the render-only MP4 guard.
 
