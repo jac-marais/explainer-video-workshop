@@ -8,6 +8,18 @@ import sys
 FPS, PIXELS = 5, 160 * 90
 
 
+def crop_height_for(caption_band):
+    if not caption_band:
+        return None
+    parts = caption_band.split(",")
+    if len(parts) != 4:
+        raise ValueError(f"invalid --caption-band {caption_band!r}; want x,y,w,h")
+    x, y, w, h = (int(p) for p in parts)
+    if x < 0 or y <= 0 or w <= 0 or h <= 0:
+        raise ValueError(f"invalid --caption-band {caption_band!r}; want positive y, w, h and x >= 0")
+    return y
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("film")
@@ -18,16 +30,19 @@ def main():
     ap.add_argument("--min-big-share", type=float, default=15, help="minimum percent of complete 2-second windows that are big (default: 15)")
     ap.add_argument("--cut-pct", type=float, default=40, help="cut/layout change: adjacent samples change >= this percent (default: 40)")
     ap.add_argument("--max-cut-gap", type=float, default=8, help="maximum seconds between cuts, including start and end (default: 8)")
+    ap.add_argument("--caption-band", help="x,y,w,h in encoded pixels; crop to rows above y before measuring so caption swaps do not count as motion")
     a = ap.parse_args()
     try:
+        crop_h = crop_height_for(a.caption_band)
         probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                                 "stream=duration", "-of", "default=nw=1:nk=1", a.film],
                                stdin=subprocess.DEVNULL, capture_output=True, check=True)
         duration = float(probe.stdout)
         if not math.isfinite(duration) or duration <= 0:
             raise ValueError("invalid video stream duration")
+        crop_filter = f"crop=iw:{crop_h}:0:0," if crop_h is not None else ""
         decoded = subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", a.film, "-map", "0:v:0", "-an",
-                                  "-vf", "fps=5:start_time=0,scale=160:90,format=gray", "-fps_mode", "passthrough",
+                                  "-vf", f"fps=5:start_time=0,{crop_filter}scale=160:90,format=gray", "-fps_mode", "passthrough",
                                   "-f", "rawvideo", "-"], stdin=subprocess.DEVNULL, capture_output=True, check=True)
         raw = decoded.stdout
         frames = [raw[i:i + PIXELS] for i in range(0, len(raw), PIXELS)]

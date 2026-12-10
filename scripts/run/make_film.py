@@ -97,8 +97,8 @@ def main():
     parser.add_argument("--embed", action="append", default=[], metavar="NAME=FILE.json",
                         help="Embed JSON under NAME in data.js; repeat for additional files.")
     parser.add_argument("--tail", type=float, default=0, help="Add these seconds after narration for data, render and check; the default is 0.")
-    parser.add_argument("--pacing", choices=("measured", "fast"), default="measured", help="Use this motion pacing for check_film.py; the default is measured.")
-    parser.add_argument("--holds", default="", help="Pass declared hold spans to check_film.py.")
+    parser.add_argument("--pacing", choices=("measured", "fast"), default="measured", help="Use this pacing for cues.py (--max-gap 3 on fast) and check_film.py; the default is measured.")
+    parser.add_argument("--holds", default="", help="Pass declared hold spans to cues.py and check_film.py.")
     parser.add_argument("--uncaptioned", default="", help="Pass comma-separated cue IDs shown without captions, such as title cards, to check_film.py.")
     parser.add_argument("--caption-font", action="append", default=[], metavar="FILE[#INDEX]",
                         help="Pass this font file to captions.py as --font; repeat it in CSS fallback order (templates/composition/README.md#caption-layout).")
@@ -152,6 +152,10 @@ def main():
             command = [sys.executable, SCRIPTS / "audio/cues.py", args.script, words, timing, "--out", cues, "--strict"]
             if args.aliases:
                 command += ["--aliases", args.aliases]
+            if args.pacing == "fast":
+                command += ["--max-gap", "3"]
+            if args.holds:
+                command += ["--holds", args.holds]
             execute(command)
         elif step == "data":
             command = [sys.executable, SCRIPTS / "film/build_data.py", "--script", args.script,

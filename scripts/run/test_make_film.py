@@ -174,6 +174,15 @@ class RunnerTests(unittest.TestCase):
         render = [str(item) for item in self.invoke(["--from", "render"])[0].args[0]]
         self.assertNotIn("--", render)
 
+    def test_cues_pacing_and_holds_forwarding(self):
+        measured = [str(item) for item in self.invoke(["--from", "cues", "--to", "cues"])[0].args[0]]
+        self.assertNotIn("--max-gap", measured)
+        self.assertNotIn("--holds", measured)
+
+        fast = [str(item) for item in self.invoke(["--from", "cues", "--to", "cues", "--pacing", "fast", "--holds", "2-5"])[0].args[0]]
+        self.assertEqual(fast[fast.index("--max-gap") + 1], "3")
+        self.assertEqual(fast[fast.index("--holds") + 1], "2-5")
+
     def test_execute_wraps_command_without_a_shell(self):
         with patch.object(film.subprocess, "run") as run:
             film.execute(["python3", "file with spaces.py"], heavy=True)
