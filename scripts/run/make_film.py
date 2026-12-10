@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build one language of a prepared HyperFrames film, running the steps from --from through --to."""
+"""Build one language of a prepared explainer film, running the steps from --from through --to."""
 import argparse
 import json
 from pathlib import Path
@@ -85,15 +85,21 @@ def validate_inputs(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, epilog="Arguments after a bare -- go through render.py to HyperFrames render.")
-    for name in ("script", "scenes", "project", "hf", "out"):
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        epilog="Arguments after a bare -- go through render.py to HyperFrames render (--renderer hyperframes only).",
+    )
+    for name in ("script", "scenes", "project", "out"):
         parser.add_argument(f"--{name}", type=Path, required=True, help={
             "script": "Read the authored scene script from this Markdown file.",
             "scenes": "Read narration scenes from this JSON file; they must match the script.",
             "project": "Use this existing composition folder, which must contain index.html.",
-            "hf": "Run this installed HyperFrames CLI.",
             "out": "Render or check this MP4 path; rendering requires a new path.",
         }[name])
+    parser.add_argument("--renderer", choices=("hyperframes", "seek"), default="hyperframes",
+                        help="Render through HyperFrames or scripts/film/render-seek.mjs plus render.py --skip-render; "
+                             "the default is hyperframes. Seek writes a .silent.mp4 intermediate beside --out and removes it after muxing.")
+    parser.add_argument("--hf", type=Path, help="Run this installed HyperFrames CLI; required when --renderer hyperframes runs render.")
     parser.add_argument("--voice", required=True, help="Use this configured narration voice.")
     parser.add_argument("--language", required=True, help="Use this narration language code.")
     parser.add_argument("--key-language", help="Supply the language code required by --key-script.")
@@ -102,7 +108,7 @@ def main():
                         help="Start at this step, including it; the default is narrate.")
     parser.add_argument("--to", dest="stop", choices=STEPS, default="check",
                         help="Stop after this step; the default is check.")
-    parser.add_argument("--composition", default=".", help="Render this path inside PROJECT; the default is .")
+    parser.add_argument("--composition", default=".", help="Render this path inside PROJECT with --renderer hyperframes; the default is .")
     parser.add_argument("--key-script", type=Path, help="Read the key script for translation cue names and word-floor checks.")
     parser.add_argument("--strings", type=Path, help="Pass translated on-screen strings to build_data.py.")
     for name in ("spoken", "reuse"):
@@ -121,7 +127,7 @@ def main():
         parser.add_argument(f"--{name}", type=float, help=f"Pass this value to captions.py as --{name[8:]}.")
     parser.add_argument("--caption-band", help="Pass the inspection crop to check_film.py, which owns the default.")
     parser.add_argument("--size", default="1920x1080", help="Check this declared composition size; the default is 1920x1080.")
-    parser.add_argument("--fps", type=float, default=30, help="Check this declared composition frame rate; the default is 30.")
+    parser.add_argument("--fps", type=float, default=30, help="Render with --renderer seek and check the composition at this frame rate; the default is 30.")
     parser.add_argument("--mix", type=Path, help="Mux and check this mono master; --from must be render or check. "
                         "Render first runs narrate_film.py --check-only --mixed-audio on it into AUDIO/mix-check.")
     argv = sys.argv[1:]
@@ -132,6 +138,13 @@ def main():
         parser.error("--key-script needs --key-language")
     if STEPS.index(args.stop) < STEPS.index(args.start):
         parser.error("--to must not come before --from")
+    renders = STEPS.index(args.start) <= STEPS.index("render") <= STEPS.index(args.stop)
+    if args.renderer == "hyperframes" and renders and args.hf is None:
+        parser.error("--renderer hyperframes needs --hf")
+    if args.renderer == "seek" and args.composition != ".":
+        parser.error("--renderer seek renders index.html directly and does not support --composition")
+    if args.renderer == "seek" and extra:
+        parser.error("arguments after -- are only supported with --renderer hyperframes")
     if args.mix is not None and STEPS.index(args.start) < STEPS.index("render"):
         parser.error("--mix needs --from render or check, because earlier steps change what the mix contains")
     if args.mix is not None and not args.mix.is_file():
@@ -141,8 +154,11 @@ def main():
     timing, words = audio / "timing.json", audio / "words.json"
     captions, cues = audio / "captions.json", audio / "cues.json"
     master = args.mix or audio / "narration.wav"
-    if STEPS.index(args.start) <= STEPS.index("render") <= STEPS.index(args.stop) and args.out.exists():
+    silent = args.out.with_name(f"{args.out.stem}.silent.mp4")
+    if renders and args.out.exists():
         raise ValueError(f"{args.out} exists; choose a new --out before rerendering")
+    if renders and args.renderer == "seek" and silent.exists():
+        raise ValueError(f"{silent} exists; remove it or choose a new --out before rerendering")
     if not (args.project / "index.html").is_file():
         raise ValueError("project needs an existing index.html composition")
     for step in STEPS[STEPS.index(args.start):STEPS.index(args.stop) + 1]:
@@ -188,11 +204,18 @@ def main():
             if args.mix is not None:
                 check_mixed_audio(audio, args.mix, args.language)
             duration = json.loads(timing.read_text())["duration"] + args.tail
-            command = [sys.executable, SCRIPTS / "film/render.py", "--hf", args.hf, "--project", args.project,
-                       args.composition, "--out", args.out, "--narration", master, "--expect-seconds", duration]
-            if extra:
-                command += ["--", *extra]
-            execute(command, heavy=True)
+            if args.renderer == "seek":
+                execute(["node", SCRIPTS / "film/render-seek.mjs", "--project", args.project,
+                         "--fps", args.fps, silent], heavy=True)
+                execute([sys.executable, SCRIPTS / "film/render.py", "--skip-render", silent,
+                         "--out", args.out, "--narration", master, "--expect-seconds", duration], heavy=True)
+                silent.unlink(missing_ok=True)
+            else:
+                command = [sys.executable, SCRIPTS / "film/render.py", "--hf", args.hf, "--project", args.project,
+                           args.composition, "--out", args.out, "--narration", master, "--expect-seconds", duration]
+                if extra:
+                    command += ["--", *extra]
+                execute(command, heavy=True)
         elif step == "check":
 
             band = ["--caption-band", args.caption_band] if args.caption_band else []
