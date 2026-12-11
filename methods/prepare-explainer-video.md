@@ -100,7 +100,7 @@ Use `templates/scene-plan.md`. A scene is a learner-facing comprehension unit; a
 
 Frame 0 of the film is a finished poster composition, never a blank stage or a fade-in from black (S-TC-010). Clear or exit scene-local elements before a beat shift or camera pull-out so stale props do not linger behind the next beat (S-TC-010).
 
-For comic techniques in shot layout, captions and scene palettes, use [Comic craft](comic-craft.md).
+For comic techniques in shot layout, captions and scene palettes, use [Comic craft](comic-craft.md). To adapt shot structure, spatial slots and pacing from an existing film, use [Reference-film staging and shot transfer](reference-structure.md).
 
 Use the information structure to choose motion. Signaling, segmenting, and removing decorative motion have direct educational rationale (S-FA-006, S-FA-008). A generic fade or zoom is not an explanation, so cut any move that competes with the learning target.
 

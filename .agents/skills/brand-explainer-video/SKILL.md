@@ -5,7 +5,7 @@ description: "Align an explainer video, and its companion deck or page, with the
 
 # Brand an explainer video
 
-This skill belongs to the Explainer Video Workshop, the repository that contains it; resolve every path from the repository root. Read `methods/brand-explainer-video.md` and follow it.
+This skill belongs to the Explainer Video Workshop, the repository that contains it; resolve every path from the repository root. Read `methods/brand-explainer-video.md`, stop if it is unreadable, and follow it.
 
 ## Profile first
 

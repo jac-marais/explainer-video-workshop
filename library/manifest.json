@@ -1648,6 +1648,102 @@
       "commit": null,
       "access": "See source-map.md#design-reference-sources for the access receipt.",
       "private": false
+    },
+    {
+      "id": "S-RF-001",
+      "title": "Prelinger Archives collection metadata",
+      "canonical_url": "https://archive.org/metadata/prelinger",
+      "source_class": "primary artifact inspected",
+      "publisher": "Prelinger Archives / Internet Archive",
+      "fetched": "2026-12-11",
+      "source_date_or_version": "Live metadata endpoint at retrieval; see source-map.md#reference-film-sources",
+      "commit": null,
+      "access": "See source-map.md#reference-film-sources for the access receipt.",
+      "private": false
+    },
+    {
+      "id": "S-RF-002",
+      "title": "Prelinger Archive — Internet Archive Help Center",
+      "canonical_url": "https://help.archive.org/help/prelinger-archive/",
+      "source_class": "primary artifact inspected",
+      "publisher": "Internet Archive",
+      "fetched": "2026-12-11",
+      "source_date_or_version": "Live page at retrieval; see source-map.md#reference-film-sources",
+      "commit": null,
+      "access": "See source-map.md#reference-film-sources for the access receipt.",
+      "private": false
+    },
+    {
+      "id": "S-RF-003",
+      "title": "Rights — Internet Archive Help Center",
+      "canonical_url": "https://help.archive.org/help/rights/",
+      "source_class": "primary artifact inspected",
+      "publisher": "Internet Archive",
+      "fetched": "2026-12-11",
+      "source_date_or_version": "Live page at retrieval; see source-map.md#reference-film-sources",
+      "commit": null,
+      "access": "See source-map.md#reference-film-sources for the access receipt.",
+      "private": false
+    },
+    {
+      "id": "S-RF-004",
+      "title": "Movies and Videos — A Basic Guide — Internet Archive Help Center",
+      "canonical_url": "https://help.archive.org/help/movies-and-videos-a-basic-guide/",
+      "source_class": "primary artifact inspected",
+      "publisher": "Internet Archive",
+      "fetched": "2026-12-11",
+      "source_date_or_version": "Live page at retrieval; see source-map.md#reference-film-sources",
+      "commit": null,
+      "access": "See source-map.md#reference-film-sources for the access receipt.",
+      "private": false
+    },
+    {
+      "id": "S-RF-005",
+      "title": "Classic TV Commercials collection metadata",
+      "canonical_url": "https://archive.org/metadata/classic_tv_commercials",
+      "source_class": "primary artifact inspected",
+      "publisher": "Internet Archive",
+      "fetched": "2026-12-11",
+      "source_date_or_version": "Live metadata endpoint at retrieval; see source-map.md#reference-film-sources",
+      "commit": null,
+      "access": "See source-map.md#reference-film-sources for the access receipt.",
+      "private": false
+    },
+    {
+      "id": "S-RF-006",
+      "title": "About the site — Art of the Title",
+      "canonical_url": "https://www.artofthetitle.com/about/",
+      "source_class": "primary artifact inspected",
+      "publisher": "Art of the Title (Lola Landekic, Editor-in-Chief)",
+      "fetched": "2026-12-11",
+      "source_date_or_version": "Live page at retrieval; see source-map.md#reference-film-sources",
+      "commit": null,
+      "access": "See source-map.md#reference-film-sources for the access receipt.",
+      "private": false
+    },
+    {
+      "id": "S-RF-007",
+      "title": "FAQ — Art of the Title",
+      "canonical_url": "https://www.artofthetitle.com/about/FAQ/",
+      "source_class": "primary artifact inspected",
+      "publisher": "Art of the Title",
+      "fetched": "2026-12-11",
+      "source_date_or_version": "Live page at retrieval; see source-map.md#reference-film-sources",
+      "commit": null,
+      "access": "See source-map.md#reference-film-sources for the access receipt.",
+      "private": false
+    },
+    {
+      "id": "S-RF-008",
+      "title": "About Motionographer",
+      "canonical_url": "https://motionographer.com/about/",
+      "source_class": "primary artifact inspected",
+      "publisher": "Motionographer (Carlos El Asmar, founder)",
+      "fetched": "2026-12-11",
+      "source_date_or_version": "Live page at retrieval; see source-map.md#reference-film-sources",
+      "commit": null,
+      "access": "See source-map.md#reference-film-sources for the access receipt.",
+      "private": false
     }
   ]
 }

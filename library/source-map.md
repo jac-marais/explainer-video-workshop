@@ -20,6 +20,7 @@ The [manifest](manifest.json) maps stable IDs to canonical URLs. It contains pri
 | Where can a scene get 3D models, HDRIs and textures, and how is a file taken in? | S-AS-001–010 | [3D assets](3d-assets.md) |
 | Where can a custom look find references? | S-DR-001–021, S-DR-028–045 | [Design reference claim map](design-reference-claims.md) |
 | Where can someone drawing a character find a pose, and what may the film show? | S-DR-022–027 | [Pose references](character-pose-references.md) |
+| Where can a run find reference films to study staging and shot structure, and what are the rights limits? | S-RF-001–008 | [Reference-film staging and shot transfer](../methods/reference-structure.md#where-to-find-reference-films) |
 
 ## Authority and retention
 
@@ -102,3 +103,18 @@ See [the claim ledger](design-reference-claims.md) for judgments and [the manife
 | S-DR-043 | Copyright: opening English paragraph; displayed date `01/06/2022`. Own-page text read through web retrieval, following the Copyright link on /services. Direct HTML at /rights returned an Anubis bot check. |
 | S-DR-044 | About Gurafiku; Contact attribution paragraph; Popular categories; Design decades; footer. Own-page text read through web retrieval at the archive's Tumblr host. gurafiku.com redirects to a domain-sale page, so the supplied domain is not the archive. Direct HTML returned 403 at gurafiku.tumblr.com /about, /copyright, /terms, /disclaimer and /tagged/packaging; web retrieval could not retrieve the last four. No archive-specific rights statement was read; use S-DR-045 for the host's terms. |
 | S-DR-045 | Terms of Service: section 6, Your Rights in User Content; User Content License to Tumblr; Content License to You. HTML read directly; Last Modified: 2026-01-16. Web retrieval returned 406 at this URL and /policy/en/terms_of_service. The alternative policies.tumblr.com/terms-of-service/ returned 403 directly and could not be retrieved through web retrieval. |
+
+## Reference-film sources
+
+Checked on 2026-12-11; no videos were downloaded or watched. See [the manifest](manifest.json) for canonical URLs and publisher identities, and [Reference-film staging and shot transfer](../methods/reference-structure.md#where-to-find-reference-films) for operating rights boundaries. These are collection- and policy-level receipts, not clearances for individual films.
+
+| ID | Exact locators and access |
+|---|---|
+| S-RF-001 | Collection description (history, scope, ~6,000 distinct films / 8,800+ items, Getty representation). `/details/prelinger` returned a JavaScript shell on direct HTTP, so the metadata endpoint was read directly. |
+| S-RF-002 | "Are there restrictions on the use of the Prelinger Films?", "Why are there very few post-1964 movies in the Prelinger collection?", and credit note. HTML read directly. |
+| S-RF-003 | "How do I know if I can use this?" and "Are there restrictions on the use of the Prelinger Films?". HTML read directly; `/about/terms.php` returned a JavaScript shell on direct HTTP. |
+| S-RF-004 | "What movies can I upload?" (U.S. copyright date tiers, restorations, foreign works) and "Who owns the rights to the movies that have been uploaded?". HTML read directly. |
+| S-RF-005 | Collection description (upload scope and tags). Metadata endpoint read directly. |
+| S-RF-006 | About; Behind the Site. HTML read directly. |
+| S-RF-007 | FAQ answer "I'm making a film / writing an article / working on a thesis. Can I use video and/or images found on Art of the Title?". HTML read directly. |
+| S-RF-008 | Opening mission, navigation, and founder bio. HTML read directly; `/terms-of-use/` returned 404. |
