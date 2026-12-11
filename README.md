@@ -46,6 +46,7 @@ Narration uses a stock local voice, Kokoro `af_heart`, unless you clone your own
 | Find a pose to draw a character from | [Pose references](library/character-pose-references.md) |
 | Prepare a run | [Method](methods/prepare-explainer-video.md), [brief](templates/brief.md), [scene plan](templates/scene-plan.md), [storyboard builder](scripts/storyboard/storyboard.py) |
 | Shape shots, captions and scene palettes with comic craft | [Comic craft](methods/comic-craft.md) |
+| Adapt staging, spatial slots and pacing from a reference film | [Reference-film staging](methods/reference-structure.md) |
 | Align output with your brand | [Brand method](methods/brand-explainer-video.md) and [profile template](templates/brand.md) |
 | Execute a prepared run | [Production prompt](templates/production-prompt.md) and [scorecard](scorecards/run-quality.md) |
 | Check evidence | [Source map](library/source-map.md) and [manifest](library/manifest.json) |
@@ -78,8 +79,8 @@ Never point `UV_CACHE_DIR`, `HF_HOME`, `KOKORO_TTS_CACHE` or `STANZA_RESOURCES_D
 AGENTS.md                   mission, routing, guarantees
 pyproject.toml, uv.lock     the shared Python environment's packages and lock
 brands/                     style gallery, published on GitHub Pages
-library/                    source map, prior art, renderer and 3D asset notes
-methods/                    preparation, brand, and voice procedures
+library/                    source map, prior art, renderers, 3D assets, pose references, and claim maps
+methods/                    preparation, brand, voice, comic craft, reference structure, and renderer traps
 templates/                  files copied into a run or local/
 scripts/                    shared production and asset-check tools
 scorecards/                 preparation and production-evidence gates

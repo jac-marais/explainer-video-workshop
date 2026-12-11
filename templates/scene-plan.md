@@ -42,6 +42,7 @@ For every scene, answer these questions in one or two sentences:
 
 - Brand: `[none | the source in local/brand.md; the audit is in brand-audit.md]`
 - Figure style: `[none | hairline, from templates/composition/README.md#figure-modules; brand conflicts and their decisions]`
+- Reference film structure: `[none | title, URL, structural elements adapted; see methods/reference-structure.md]`
 - Canvas and safe area: `[values]`
 - Type sizes and contrast: `[values or tokens]`
 - Color meaning: `[mapping]`
