@@ -21,6 +21,7 @@ The [manifest](manifest.json) maps stable IDs to canonical URLs. It contains pri
 | Where can a custom look find references? | S-DR-001–021, S-DR-028–045 | [Design reference claim map](design-reference-claims.md) |
 | Where can someone drawing a character find a pose, and what may the film show? | S-DR-022–027 | [Pose references](character-pose-references.md) |
 | Where can a run find reference films to study staging and shot structure, and what are the rights limits? | S-RF-001–008 | [Reference-film staging and shot transfer](../methods/reference-structure.md#where-to-find-reference-films) |
+| Which storytelling frameworks and dissenting perspectives guide explainer scripts? | S-ST-001–017 | [Story-craft map](story-craft-map.md) and [Story craft](../methods/story-craft.md) |
 
 ## Authority and retention
 
@@ -118,3 +119,27 @@ Checked on 2026-12-11; no videos were downloaded or watched. See [the manifest](
 | S-RF-006 | About; Behind the Site. HTML read directly. |
 | S-RF-007 | FAQ answer "I'm making a film / writing an article / working on a thesis. Can I use video and/or images found on Art of the Title?". HTML read directly. |
 | S-RF-008 | Opening mission, navigation, and founder bio. HTML read directly; `/terms-of-use/` returned 404. |
+
+## Storytelling craft sources
+
+Checked on 2026-12-11; no videos were watched or downloaded. See [the manifest](manifest.json) for canonical URLs and publisher identities, [Story-craft map](story-craft-map.md) for distilled frameworks and tensions, and [Story craft](../methods/story-craft.md) for operating steps. S-ST-001–015 are practitioner or humanities craft sources, not learning experiments; S-ST-016–017 are peer-reviewed papers read at abstract level only.
+
+| ID | Exact locators and access |
+|---|---|
+| S-ST-001 | Official 2025 BYU writing-class playlist URL recorded as the course index; videos were not watched, and craft notes rely on the companion written lecture posts (S-ST-002–007, S-ST-009). Lectures #4 (plot Q&A) and #9–#12 (Earth-history worldbuilding and book publishing business) were left out of scope. |
+| S-ST-002 | "The Philosophy: Writing as a Personal Journey" (architect/gardener hybrid) and "The Chef vs. Cook Analogy". HTML read directly. |
+| S-ST-003 | "Big P Plot vs. Little p Plot", "The Plot Framework: Promise, Progress, and Payoff", "Understanding Signposting" (stealth thesis), "The Anatomy of a Great Payoff", "The Gandalf Promise", and "Final Thoughts". HTML read directly. |
+| S-ST-004 | "The Foundation of Structure", "Escalation: The Driving Force of Conflict" (Yes-But / No-And), Story Circle vs. Hero's Journey, "How the Try-Fail Cycle Works", and "The Major Dramatic Question". HTML read directly. |
+| S-ST-005 | Proactivity, Relatability, and Capability sliding scales, "The Villain Problem", "Character Arcs", "A Note on Flaws and Limitations", and "Handling Character Motivation". HTML read directly. |
+| S-ST-006 | Iconic (flat-arc) characters, "Character Quirks", voice-vs.-plot caveat (Jane Austen, *Hitchhiker's Guide to the Galaxy*), and primary-source research note. HTML read directly. |
+| S-ST-007 | Soft vs. Hard magic spectrum, Second Law (Limitations > Powers: limitations, weaknesses, costs), Third Law (Expand, Don't Add: extrapolate, interconnect, streamline), and "The Philosophical Underpinnings". HTML read directly. |
+| S-ST-008 | Opening formulation of Sanderson's First Law ("An author's ability to solve conflict with magic is DIRECTLY PROPORTIONAL to how well the reader understands said magic") and wonder-vs.-rules panel dissent. HTML read directly. |
+| S-ST-009 | Depth over density, "Avoiding Worldbuilder's Disease" (Iceberg Technique), "Grounding the Reader: The Pyramid of Abstraction", and viewpoint/tense notes. HTML read directly. |
+| S-ST-010 | Parts VII (whole action), VIII (unity of action vs. unity of hero), IX (universal vs. particular), X (*propter hoc* vs. *post hoc*), and XI (reversal and recognition from ignorance to knowledge). Plain text (`poetics.mb.txt`) read directly. |
+| S-ST-011 | Journal landing page and XML abstract read directly (inductive four-act *kishōtenketsu* relying on developing events and revelations rather than tension and conflict); full PDF body was not extracted. |
+| S-ST-012 | Koichi Hayashida interview excerpt on *kishōtenketsu* in *Super Mario 3D Land* level design (introduce mechanic, develop in slightly more complicated scenario, unexpected change-up/*ten*, demonstrate mastery). HTML read directly. |
+| S-ST-013 | "Criteria for Success", "Analyze your Audience" (anthropomorphism vs. numeric/method precision), and "Skills" (Randy Olson's ABT: AND/BUT/THEREFORE; Hero's Journey). HTML read directly. |
+| S-ST-014 | "Criteria for success", "Structure Diagram" (lead with conclusion/recommendation before 1–3 supporting arguments), and signal-to-noise ratio (citing Jean-Luc Doumont). HTML read directly. |
+| S-ST-015 | "How will winners be selected?" (Clarity, Motivation within first 30 seconds, Novelty, Memorability) and audience-background notes. HTML read directly; embedded video was not watched. |
+| S-ST-016 | Abstract read directly via NCBI E-utilities XML (`PMC4183170`: nonexpert comprehension/interest/engagement benefits alongside intrinsic persuasiveness and ethical considerations). Direct HTML fetches to PNAS and Europe PMC returned 403 and PubMed/PMC HTML returned bot checks, so full-text body sections were not read. |
+| S-ST-017 | Abstract read directly on Springer Nature Link (meta-analysis finding that interesting-but-irrelevant seductive details can hinder learning, moderated by delivery format, subject, learner pacing, image type, and recall question type). Full text is paywalled and was not read. |
