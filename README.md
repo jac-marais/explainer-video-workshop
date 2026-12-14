@@ -58,7 +58,7 @@ Narration defaults to the local Kokoro `af_heart` voice, and the agent offers to
 |---|---|
 | Craft and staging | [Narrative rules](methods/prepare-explainer-video.md#3-draft-the-narrative-and-honest-time-estimate), [Comic craft](methods/comic-craft.md), [reference staging](methods/reference-structure.md) |
 | Renderers | [Renderers](library/renderers.md), [traps](methods/renderer-traps.md), [`render-seek.mjs`](scripts/film/render-seek.mjs) |
-| 3D and poses | [3D assets](library/3d-assets.md), [`check_asset.py`](scripts/assets/check_asset.py), [poses](library/character-pose-references.md) |
+| 3D, shaders, and poses | [3D assets](library/3d-assets.md), [`check_asset.py`](scripts/assets/check_asset.py), [GLSL shaders](library/shaders.md), [poses](library/character-pose-references.md) |
 | Evidence | [Prior art](library/prior-art.md), [manifest](library/manifest.json), [voice polish](library/voice-polish-measurements.md) |
 | Audits | [`audit_frames.mjs`](scripts/film/audit_frames.mjs), [`mix.py`](scripts/audio/mix.py), [`check_film.py`](scripts/film/check_film.py), [invalidation table](methods/prepare-explainer-video.md#6-plan-audio-and-timing-as-invalidatable-artifacts) |
 
@@ -117,7 +117,7 @@ AGENTS.md                   mission, routing, guarantees
 CLAUDE.md                   symlink to AGENTS.md for Claude Code
 pyproject.toml, uv.lock     shared Python environment packages and lock
 brands/                     nine-style gallery published on GitHub Pages
-library/                    source map, prior art, renderers, 3D assets, pose references, claim maps
+library/                    source map, prior art, renderers, 3D assets, audited GLSL shader studies, pose references, claim maps
 methods/                    preparation, brand, voice, comic craft, reference structure, renderer traps
 templates/                  starter composition, motion/figure modules, and run templates
 scripts/                    shared narration, storyboard, audit, render, and asset-check tools
@@ -142,3 +142,5 @@ This workshop focuses on bounded narrated explainers. Source videos, voices, ser
 The workshop is [MIT licensed](LICENSE). Cited sources keep their own licenses, and adapted skills in `anthropic/` keep Apache-2.0 (`anthropic/frontend-design/LICENSE.txt`, `anthropic/design-critique/LICENSE`).
 
 The optional Hairline module in `templates/composition/figure-modules/` ports [Hairline](https://github.com/lucasmarkes/hairline) by Lucas Marques under [`HAIRLINE-LICENSE.txt`](templates/composition/figure-modules/HAIRLINE-LICENSE.txt) as an independent, unendorsed adaptation.
+
+The 16 audited GLSL ES 3.00 studies in `library/shader-studies/` are adapted from [GLSL Studies](https://github.com/gokayfem/glsl-studies/tree/fbd8580b87b6b29578f3a4a0f9249128a7de64c9) by Gökay Aydoğan under [`GLSL-STUDIES-LICENSE.txt`](library/shader-studies/GLSL-STUDIES-LICENSE.txt) and [`THIRD_PARTY_NOTICES.txt`](library/shader-studies/THIRD_PARTY_NOTICES.txt) as an independent, unendorsed adaptation.
