@@ -1744,6 +1744,30 @@
       "commit": null,
       "access": "See source-map.md#reference-film-sources for the access receipt.",
       "private": false
+    },
+    {
+      "id": "S-SH-001",
+      "title": "GLSL Studies — 1,000 procedural graphics studies in GLSL ES 3.00",
+      "canonical_url": "https://github.com/gokayfem/glsl-studies/tree/fbd8580b87b6b29578f3a4a0f9249128a7de64c9",
+      "source_class": "primary artifact inspected",
+      "publisher": "Gökay Aydoğan (@gokayfem)",
+      "fetched": "2026-12-14",
+      "source_date_or_version": "MIT; commit fbd8580b87b6b29578f3a4a0f9249128a7de64c9 (2026-12-14)",
+      "commit": "fbd8580b87b6b29578f3a4a0f9249128a7de64c9",
+      "access": "See source-map.md#shader-sources for the access and audit receipt.",
+      "private": false
+    },
+    {
+      "id": "S-SH-002",
+      "title": "Shader Skills — procedural GLSL skill, library, bundler, and checker",
+      "canonical_url": "https://github.com/gokayfem/shader-skills/tree/6b5b79a60355a65126fede68501b22306bfc43be",
+      "source_class": "primary artifact inspected",
+      "publisher": "Gökay Aydoğan (@gokayfem)",
+      "fetched": "2026-12-14",
+      "source_date_or_version": "MIT; v3.0.0 at commit 6b5b79a60355a65126fede68501b22306bfc43be (2026-12-14)",
+      "commit": "6b5b79a60355a65126fede68501b22306bfc43be",
+      "access": "See source-map.md#shader-sources for the access and audit receipt.",
+      "private": false
     }
   ]
 }

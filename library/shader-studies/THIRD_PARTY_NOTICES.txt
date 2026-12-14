@@ -1,0 +1,73 @@
+Third-party notices for vendored GLSL studies
+=============================================
+
+The 16 standalone GLSL ES 3.00 fragment shaders in this folder are adapted from
+gokayfem/glsl-studies at commit fbd8580b87b6b29578f3a4a0f9249128a7de64c9 under
+the MIT License in GLSL-STUDIES-LICENSE.txt. Several studies include helpers
+attributed in upstream THIRD_PARTY_NOTICES.md and shader headers to the
+following authors.
+
+David Hoskins — Hash without Sine
+---------------------------------
+Used in mechanical-involute-gear-pair.glsl (and variants noted in upstream
+THIRD_PARTY_NOTICES.md).
+
+Copyright (c)2014 David Hoskins.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Inigo Quilez — SDF primitives, blends, and tetrahedral normal
+-------------------------------------------------------------
+Used in optics-ruled-diffraction-grating.glsl, electronics-pcb-copper-traces.glsl,
+and referenced in electronics-silicon-wafer-diffraction.glsl.
+
+MIT License
+Copyright(c) 2013 Inigo Quilez
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files(the Software), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is furnished
+to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS
+OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Krzysztof Narkowicz — ACES Filmic Tone Mapping Curve
+----------------------------------------------------
+Five-coefficient ACES filmic fit used across multiple studies in this folder.
+Published by the author under CC0 / MIT; used here under CC0 1.0.
+
+Austin Appleby — MurmurHash3 finalizer
+--------------------------------------
+Integer-mixing finalizer adapted in astronomy-supernova-light-echo.glsl.
+Placed in the public domain by Austin Appleby.
+
+Chris Wellons — lowbias32 integer hash
+--------------------------------------
+Integer hash used in astronomy-pulsar-beams.glsl.
+Published by Chris Wellons into the public domain (Unlicense).
