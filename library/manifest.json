@@ -1768,6 +1768,114 @@
       "commit": "6b5b79a60355a65126fede68501b22306bfc43be",
       "access": "See source-map.md#shader-sources for the access and audit receipt.",
       "private": false
+    },
+    {
+      "id": "S-HF-012",
+      "title": "HyperFrames upstream HEAD snapshot (skill lifecycle, moved faceless-explainer guide, explainer craft note)",
+      "canonical_url": "https://github.com/heygen-com/hyperframes/tree/1bdf01f41ccef250a623749bc37160789a627c18",
+      "source_class": "primary artifact inspected",
+      "publisher": "HeyGen / HyperFrames maintainers",
+      "fetched": "2026-12-20",
+      "source_date_or_version": "Apache-2.0; CLI v0.10.57 at commit 1bdf01f41ccef250a623749bc37160789a627c18 (2026-12-20)",
+      "commit": "1bdf01f41ccef250a623749bc37160789a627c18",
+      "access": "See source-map.md#external-tool-and-pipeline-audit-receipts for the access and audit receipt.",
+      "private": false
+    },
+    {
+      "id": "S-AS-011",
+      "title": "Sculta — headless Rust/WASM declarative 3D modeler (Sculta-Pipe / sculta-mcp)",
+      "canonical_url": "https://github.com/wrong-nebula/sculta/tree/bdf85539a2b458ba50e2acd92ec8a15d3bbc048b",
+      "source_class": "primary artifact inspected",
+      "publisher": "wrong-nebula (Sculta maintainers)",
+      "fetched": "2026-12-20",
+      "source_date_or_version": "GPL-3.0-or-later; npm sculta-3d 0.4.7 at commit bdf85539a2b458ba50e2acd92ec8a15d3bbc048b (2026-12-14)",
+      "commit": "bdf85539a2b458ba50e2acd92ec8a15d3bbc048b",
+      "access": "See source-map.md#external-tool-and-pipeline-audit-receipts for the access and audit receipt.",
+      "private": false
+    },
+    {
+      "id": "S-RF-009",
+      "title": "REA Video — video reverse-engineering and shot-classification CLI",
+      "canonical_url": "https://github.com/JuneYaooo/rea-video/tree/951275620a906f2aa16bd071af1c50aecc89be0d",
+      "source_class": "primary artifact inspected",
+      "publisher": "JuneYaooo",
+      "fetched": "2026-12-20",
+      "source_date_or_version": "Apache-2.0; commit 951275620a906f2aa16bd071af1c50aecc89be0d (2026-12-19)",
+      "commit": "951275620a906f2aa16bd071af1c50aecc89be0d",
+      "access": "See source-map.md#external-tool-and-pipeline-audit-receipts for the access and audit receipt.",
+      "private": false
+    },
+    {
+      "id": "S-TC-011",
+      "title": "Remotion monorepo LICENSE.md and AGENTS.md",
+      "canonical_url": "https://github.com/remotion-dev/remotion/blob/f7bf0e882db6f7b06e0069bb418c6792f1ec2473/LICENSE.md",
+      "source_class": "primary artifact inspected",
+      "publisher": "Remotion AG / remotion-dev",
+      "fetched": "2026-12-20",
+      "source_date_or_version": "Remotion License (non-OSI); commit f7bf0e882db6f7b06e0069bb418c6792f1ec2473 (2026-12-19)",
+      "commit": "f7bf0e882db6f7b06e0069bb418c6792f1ec2473",
+      "access": "See source-map.md#external-tool-and-pipeline-audit-receipts for the access and audit receipt.",
+      "private": false
+    },
+    {
+      "id": "S-TC-012",
+      "title": "3b1b/manim (ManimGL) — distinct fork boundary versus ManimCommunity",
+      "canonical_url": "https://github.com/3b1b/manim/tree/fafa083a4fb274bba9cabde0b6e2f50ba6da0622",
+      "source_class": "primary artifact inspected",
+      "publisher": "Grant Sanderson / 3b1b",
+      "fetched": "2026-12-20",
+      "source_date_or_version": "MIT; commit fafa083a4fb274bba9cabde0b6e2f50ba6da0622 (2026-09-09)",
+      "commit": "fafa083a4fb274bba9cabde0b6e2f50ba6da0622",
+      "access": "See source-map.md#external-tool-and-pipeline-audit-receipts for the access and audit receipt.",
+      "private": false
+    },
+    {
+      "id": "S-TC-013",
+      "title": "OpenMontage — agent-run video pipeline and executive-producer gates",
+      "canonical_url": "https://github.com/OpenMontageInc/OpenMontage/tree/4daa0566053be270ee6109dee0b0c940bcce7301",
+      "source_class": "primary artifact inspected",
+      "publisher": "OpenMontageInc",
+      "fetched": "2026-12-20",
+      "source_date_or_version": "AGPL-3.0; commit 4daa0566053be270ee6109dee0b0c940bcce7301 (2026-12-18)",
+      "commit": "4daa0566053be270ee6109dee0b0c940bcce7301",
+      "access": "See source-map.md#external-tool-and-pipeline-audit-receipts for the access and audit receipt.",
+      "private": false
+    },
+    {
+      "id": "S-TC-014",
+      "title": "cpp-3d-styles — C++20/FFmpeg style films and code-to-video-cpp skill",
+      "canonical_url": "https://github.com/petergpt/cpp-3d-styles/tree/21d98c164488e72c8a36d21b4824247d39ea9118",
+      "source_class": "primary artifact inspected",
+      "publisher": "petergpt",
+      "fetched": "2026-12-20",
+      "source_date_or_version": "MIT; commit 21d98c164488e72c8a36d21b4824247d39ea9118 (2026-12-20)",
+      "commit": "21d98c164488e72c8a36d21b4824247d39ea9118",
+      "access": "See source-map.md#external-tool-and-pipeline-audit-receipts for the access and audit receipt.",
+      "private": false
+    },
+    {
+      "id": "S-TC-015",
+      "title": "iart-ai/motion-skills — umbrella motion skill pack and iart-local runner",
+      "canonical_url": "https://github.com/iart-ai/motion-skills/tree/eaa73411fc299ef205c89ada88f0d74f018378d1",
+      "source_class": "primary artifact inspected",
+      "publisher": "iart-ai",
+      "fetched": "2026-12-20",
+      "source_date_or_version": "MIT; commit eaa73411fc299ef205c89ada88f0d74f018378d1 (2026-12-20)",
+      "commit": "eaa73411fc299ef205c89ada88f0d74f018378d1",
+      "access": "See source-map.md#external-tool-and-pipeline-audit-receipts for the access and audit receipt.",
+      "private": false
+    },
+    {
+      "id": "S-TC-016",
+      "title": "openai/plugins — plugin catalog containing secondary HyperFrames and Remotion plugin copies",
+      "canonical_url": "https://github.com/openai/plugins/tree/9eb71b6f05d57134d5f7ec35875f9e6bf0338eb4",
+      "source_class": "primary artifact inspected",
+      "publisher": "OpenAI",
+      "fetched": "2026-12-20",
+      "source_date_or_version": "No declared LICENSE; commit 9eb71b6f05d57134d5f7ec35875f9e6bf0338eb4 (2026-12-18)",
+      "commit": "9eb71b6f05d57134d5f7ec35875f9e6bf0338eb4",
+      "access": "See source-map.md#external-tool-and-pipeline-audit-receipts for the access and audit receipt.",
+      "private": false
     }
   ]
 }

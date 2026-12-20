@@ -41,6 +41,15 @@ class RenderGuardTests(unittest.TestCase):
         r = run('echo "browser=$HYPERFRAMES_BROWSER_PATH"; exit 3\n', {"HYPERFRAMES_BROWSER_PATH": "/opt/example/browser"})
         self.assertIn("browser=/opt/example/browser\n", r.stdout)
 
+    def test_guard_env_flags_and_key_stripping(self):
+        r = run(
+            'echo "skip=$HYPERFRAMES_SKIP_SKILLS tel=$HYPERFRAMES_NO_TELEMETRY dnt=$DO_NOT_TRACK '
+            'upd=$HYPERFRAMES_NO_UPDATE_CHECK auto=$HYPERFRAMES_NO_AUTO_INSTALL '
+            'gem=$GEMINI_API_KEY goo=$GOOGLE_API_KEY"; exit 3\n',
+            {"GEMINI_API_KEY": "secret-a", "GOOGLE_API_KEY": "secret-b"},
+        )
+        self.assertIn("skip=1 tel=1 dnt=1 upd=1 auto=1 gem= goo=\n", r.stdout)
+
 
 class HostBrowserTests(unittest.TestCase):
     def test_linux_order_is_chrome_then_chromium(self):

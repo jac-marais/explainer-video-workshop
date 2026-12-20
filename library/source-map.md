@@ -8,19 +8,19 @@ The [manifest](manifest.json) maps stable IDs to canonical URLs. It contains pri
 |---|---|---|
 | Which examples disclose methods? | S-EX-001–025 | [Prior art](prior-art.md#public-examples) |
 | Is the UMAP eight-hour run verified? | S-RUN-001–011 | Not verified. Original attribution and status remain unresolved; see [prior art](prior-art.md#public-examples). |
-| Which prompts and skills can I inspect? | S-TC-001–010, S-HF-003/009–011, S-PX-003 | [Prior art](prior-art.md#published-skills) with pinned original URLs where available |
-| What does HyperFrames actually support? | S-HF-001–011 | [Renderers](renderers.md); original URLs in the manifest |
+| Which prompts and skills can I inspect? | S-TC-001–010, S-TC-013–016, S-HF-003/009–012, S-PX-003 | [Prior art](prior-art.md#published-skills) with pinned original URLs where available |
+| What does HyperFrames actually support? | S-HF-001–012 | [Renderers](renderers.md); original URLs in the manifest |
 | What is public versus hosted in Pexo? | S-PX-001–007 | [Renderers](renderers.md); original URLs in the manifest |
-| How do alternative renderers handle narration/timing/review? | S-TC-001–008 | [Renderers](renderers.md), [prior art](prior-art.md#published-skills) |
+| How do alternative renderers handle narration/timing/review? | S-TC-001–008, S-TC-011–012 | [Renderers](renderers.md), [prior art](prior-art.md#published-skills) |
 | What does the model/time-budget evidence prove? | S-FA-001–004/009 | Vendor-stated interfaces and limits only; original URLs in the manifest |
 | What makes an explainer useful for learning? | S-FA-006–008 | Brame review, Guo metadata, and Niekrenz/Spreckelsen review; original URLs in the manifest. Engagement is not a transfer/retention measure. |
 | Does stating and refuting a misconception improve learning from video? | S-FA-010 | One randomized study of first-year physics students on Newton's laws, read at abstract level only. It supports the misconception beat for that population and does not cover other audiences, topics, or a second story line. |
 | What does the Hairline figure module port, and under what license? | S-HL-001 | [Figure modules](../templates/composition/README.md#figure-modules); MIT notice in `templates/composition/figure-modules/HAIRLINE-LICENSE.txt` |
 | Which voice options are local? | S-VO-001/002, S-TC-003 | Original URLs in the manifest |
-| Where can a scene get 3D models, HDRIs and textures, and how is a file taken in? | S-AS-001–010 | [3D assets](3d-assets.md) |
+| Where can a scene get 3D models, HDRIs and textures, and how is a file taken in? | S-AS-001–011 | [3D assets](3d-assets.md) |
 | Where can a custom look find references? | S-DR-001–021, S-DR-028–045 | [Design reference claim map](design-reference-claims.md) |
 | Where can someone drawing a character find a pose, and what may the film show? | S-DR-022–027 | [Pose references](character-pose-references.md) |
-| Where can a run find reference films to study staging and shot structure, and what are the rights limits? | S-RF-001–008 | [Reference-film staging and shot transfer](../methods/reference-structure.md#where-to-find-reference-films) |
+| Where can a run find reference films to study staging and shot structure, and what are the rights limits? | S-RF-001–009 | [Reference-film staging and shot transfer](../methods/reference-structure.md#where-to-find-reference-films) |
 | Where can a scene find audited procedural GLSL shader studies, and why is upstream `shader-skills` not installed? | S-SH-001–002 | [GLSL shader studies](shaders.md); local MIT studies in `library/shader-studies/` |
 
 ## Authority and retention
@@ -136,3 +136,19 @@ Checked read-only via the GitHub API and commit-pinned raw URLs on 2026-12-14 wi
 |---|---|
 | S-SH-001 | `gokayfem/glsl-studies` at `fbd8580b87b6b29578f3a4a0f9249128a7de64c9`: tree metadata (1,123 `.glsl` files / 17.8 MB; 238.7 MB total with previews), `LICENSE` (MIT, Gökay Aydoğan), `THIRD_PARTY_NOTICES.md`, `AGENTS.md`, `prompt.md`, opening sections of `README.md` and `credit.md`, and full line-by-line inspection (pure ASCII, unpinned `blob/main` comment URLs replaced with pinned provenance) plus headless Chrome `ANGLE`/`SwiftShader` WebGL2 compile-link check of all 16 standalone `.glsl` studies vendored in `library/shader-studies/`. Rendered preview images were not downloaded. |
 | S-SH-002 | `gokayfem/shader-skills` at `6b5b79a60355a65126fede68501b22306bfc43be`: tree metadata (1,653 files / 57.4 MB), `LICENSE` (MIT), `CREDITS.md`, `AGENTS.md`, `README.md`, `skills/shader-art-coding/SKILL.md`, `agents/openai.yaml`, `.claude-plugin/*`, `gemini-extension.json`, `adapters/*`, and automated prompt-injection/code-risk scan of 46 markdown, prompt, adapter, and script files under `skills/shader-art-coding/` (no prompt-injection payload found; `scripts/glsl_tools.py` invokes local `glslangValidator` via `subprocess`). Neither installed nor executed. |
+
+## External tool and pipeline audit receipts
+
+Checked read-only via the GitHub API and commit-pinned raw fetches on 2026-12-20 without cloning onto the host, installing packages, or executing repository code. See [the manifest](manifest.json) for full commit SHAs and publisher identities. Operational boundaries live in [Renderers](renderers.md), [Renderer traps](../methods/renderer-traps.md), [3D assets](3d-assets.md), [Reference structure](../methods/reference-structure.md), and [Prior art](prior-art.md#published-skills).
+
+| ID | Exact locators and access |
+|---|---|
+| S-HF-012 | `heygen-com/hyperframes` at `1bdf01f41ccef250a623749bc37160789a627c18`: API metadata (Apache-2.0, CLI v0.10.57), `skills/hyperframes/SKILL.md`, `references/skill-lifecycle.md`, `references/types/explainer.md`, and tree check of `skills/` and `docs/guides/`. No hidden Unicode or prompt-injection payloads in fetched text; npm CLI network code was not inspected. |
+| S-AS-011 | `wrong-nebula/sculta` at `bdf85539a2b458ba50e2acd92ec8a15d3bbc048b`: API metadata (GPL-3.0-or-later, npm `sculta-3d` 0.4.7), `README.md`, `SKILL.md`, and MCP server CLI flags. No hidden Unicode, prompt injection, or postinstall hooks found; not executed locally. |
+| S-RF-009 | `JuneYaooo/rea-video` at `951275620a906f2aa16bd071af1c50aecc89be0d`: API metadata (Apache-2.0), `skills/rea-video/SKILL.md`, `references/remake-tools.md`, `references/chatcut.md`, `references/capsule-cinema.md`, `scripts/install_skill.sh`, `rea_video/gemini.py`, `rea_video/vlm.py`, `eval/RESULTS.md`, and static read of `chatcut.io/install.sh` (without tracking query string, never executed). No hidden Unicode or `eval` found; full ~950-file tree and `cli.py` were not audited. |
+| S-TC-011 | `remotion-dev/remotion` at `f7bf0e882db6f7b06e0069bb418c6792f1ec2473`: API metadata (~4.3 GB), `LICENSE.md`, and `AGENTS.md`, plus API license check (`license: null`) on `remotion-dev/claude-code-plugin`. No hidden Unicode or injection in fetched files; maintainer skills and scripts were not audited. |
+| S-TC-012 | `3b1b/manim` at `fafa083a4fb274bba9cabde0b6e2f50ba6da0622`: API metadata (MIT), `README.md`, and source tree checked for ManimGL vs ManimCommunity compatibility. One benign U+200B found in changelog prose. |
+| S-TC-013 | `OpenMontageInc/OpenMontage` at `4daa0566053be270ee6109dee0b0c940bcce7301`: API metadata (AGPL-3.0), `AGENT_GUIDE.md`, `pipeline_defs/animated-explainer.yaml`, `skills/pipelines/explainer/executive-producer.md`, `tools/video/hyperframes_compose.py`, and bundled HyperFrames/Remotion skill copies (14 fetched text files; zero hidden characters or injection payloads). Remaining ~100 skill folders and provider wrappers were not audited. |
+| S-TC-014 | `petergpt/cpp-3d-styles` at `21d98c164488e72c8a36d21b4824247d39ea9118`: API metadata (MIT), `README.md`, `code-to-video-cpp` skill, and sample build recipes inspected read-only; no code compiled or executed. |
+| S-TC-015 | `iart-ai/motion-skills` at `eaa73411fc299ef205c89ada88f0d74f018378d1`: API metadata (MIT), `.github/workflows/sync-skills.yml`, `packages/iart-local/lib/agents.mjs`, and `explainer-video/SKILL.md` inspected read-only; no skill or runner installed. |
+| S-TC-016 | `openai/plugins` at `9eb71b6f05d57134d5f7ec35875f9e6bf0338eb4`: API metadata (no LICENSE file), `plugins/hyperframes`, and `plugins/remotion` inspected read-only. |
