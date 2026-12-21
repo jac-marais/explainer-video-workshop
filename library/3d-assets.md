@@ -1,6 +1,6 @@
 # 3D assets — sources and intake
 
-This note lists where a three.js scene can get models, HDRIs and textures without an account, and how to take a file in. Every source was checked on 2026-10-09 (S-AS-001–S-AS-010). Access and counts change, so check a source again when a request fails.
+This note lists where a three.js scene can get models, HDRIs and textures without an account, and how to take a file in. Every stock source below was checked on 2026-10-09 (S-AS-001–S-AS-010). Access and counts change, so check a source again when a request fails.
 
 ## Rules
 
@@ -42,6 +42,14 @@ Notes by source:
 - **Objaverse on Hugging Face** (S-AS-008). The GLBs download, and the metadata gives each object's licence and author. Most objects are CC-BY, but many are NC or SA. Use only CC0 and CC-BY objects, and expect uneven quality and scale.
 - **three.js `examples/models`** (S-AS-009). Its MIT licence covers the code. Several models are non-commercial or carry no licence at all, so don't take models from it.
 - **Searching GitHub for models** (S-AS-010). Code search doesn't index binary GLBs. The sampled `.glb` hits were Git LFS pointers or not glTF. Search can't filter by asset licence, and a repo's licence usually covers only its code. Use GitHub to host a pinned repo you already know, not to find assets.
+
+## Procedural 3D generation (external tool)
+
+When a scene needs a custom mechanical or geometric prop that no stock source provides, **Sculta** (`wrong-nebula/sculta`, S-AS-011, checked 2026-12-20) is a headless Rust/WASM declarative modeler (`Sculta-Pipe`) that exports GLB, STEP, SVG, and PNG locally with no GPU or API keys.
+
+- **Tool boundary:** Sculta is **GPL-3.0-or-later**. Use it only as an external command-line generator; never vendor its source or skill into this MIT workshop.
+- **Pin and jail:** Install a pinned package version (for example `sculta-3d@0.4.7`) instead of its unpinned `npx -y -p sculta-3d` snippet, and always pass `--root <dir>` when running `sculta-mcp` because the filesystem guard is off by default and omitted from upstream `SKILL.md`.
+- **Same intake checks:** Every exported `.glb` still runs through `scripts/assets/check_asset.py` and gets a row in `assets-manifest.md` recording the generator, pinned version, and SHA-256. No local trial has run here yet, and upstream speed/token claims are creator-reported.
 
 ## Intake
 

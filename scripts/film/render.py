@@ -10,8 +10,8 @@ The render runs on host Chrome with the GPU (HYPERFRAMES_BROWSER_PATH if set, el
 first of google-chrome, chromium and chromium-browser on PATH elsewhere, as scripts/run/setup_check.sh finds it)
 and one worker unless the extra args set --workers, and with
 HF_DE_VERIFY=0 unless the environment sets it; it fails if the log shows a whole-film fallback to screenshot
-capture (see both bottom-band traps in methods/renderer-traps.md). Telemetry, update checks and auto-install
-are off and the Gemini/Google keys unset. OUT is never overwritten: if it exists, the run stops before rendering
+capture (see both bottom-band traps in methods/renderer-traps.md). Telemetry, update checks, auto-install,
+and skill auto-install are off and the Gemini/Google keys unset. OUT is never overwritten: if it exists, the run stops before rendering
 and names the next free OUT.vN.mp4. Work happens in a temporary folder beside OUT.
 
 --narration replaces the render's audio with the approved master as dual-mono stereo AAC (video is
@@ -115,7 +115,8 @@ def main():
         else:
             raw = work / "render.mp4"
             env = dict(os.environ, HYPERFRAMES_NO_TELEMETRY="1", DO_NOT_TRACK="1",
-                       HYPERFRAMES_NO_UPDATE_CHECK="1", HYPERFRAMES_NO_AUTO_INSTALL="1")
+                       HYPERFRAMES_NO_UPDATE_CHECK="1", HYPERFRAMES_NO_AUTO_INSTALL="1",
+                       HYPERFRAMES_SKIP_SKILLS="1")
             # The snapshot command sends frames to Gemini when a key is set.
             for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
                 env.pop(k, None)
