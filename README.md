@@ -56,7 +56,7 @@ Narration defaults to the local Kokoro `af_heart` voice, and the agent offers to
 
 | Topic | Read |
 |---|---|
-| Craft and staging | [Narrative rules](methods/prepare-explainer-video.md#3-draft-the-narrative-and-honest-time-estimate), [Comic craft](methods/comic-craft.md), [reference staging](methods/reference-structure.md) |
+| Craft and staging | [Narrative rules](methods/prepare-explainer-video.md#3-draft-the-narrative-and-honest-time-estimate), [Comic craft](methods/comic-craft.md), [reference staging](methods/reference-structure.md), [visual grammars](methods/visual-grammars.md) |
 | Renderers | [Renderers](library/renderers.md), [traps](methods/renderer-traps.md), [`render-seek.mjs`](scripts/film/render-seek.mjs) |
 | 3D, shaders, and poses | [3D assets](library/3d-assets.md), [`check_asset.py`](scripts/assets/check_asset.py), [GLSL shaders](library/shaders.md), [poses](library/character-pose-references.md) |
 | Evidence | [Prior art](library/prior-art.md), [manifest](library/manifest.json), [voice polish](library/voice-polish-measurements.md) |
@@ -118,7 +118,7 @@ CLAUDE.md                   symlink to AGENTS.md for Claude Code
 pyproject.toml, uv.lock     shared Python environment packages and lock
 brands/                     nine-style gallery published on GitHub Pages
 library/                    source map, prior art, renderers, 3D assets, audited GLSL shader studies, pose references, claim maps
-methods/                    preparation, brand, voice, comic craft, reference structure, renderer traps
+methods/                    preparation, brand, voice, comic craft, reference structure, visual grammars, renderer traps
 templates/                  starter composition, motion/figure modules, and run templates
 scripts/                    shared narration, storyboard, audit, render, and asset-check tools
 scorecards/                 preparation and production-evidence gates

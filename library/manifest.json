@@ -1876,6 +1876,30 @@
       "commit": "9eb71b6f05d57134d5f7ec35875f9e6bf0338eb4",
       "access": "See source-map.md#external-tool-and-pipeline-audit-receipts for the access and audit receipt.",
       "private": false
+    },
+    {
+      "id": "S-TC-017",
+      "title": "nexu-io/open-design — MIT craft subset (huashu-art-motion explainer-grammars.md, review-animations STANDARDS.md, oil-motion qa.md)",
+      "canonical_url": "https://github.com/nexu-io/open-design/tree/7f5c0c0d96313388847a0a3aa66a87b7fb6b020d",
+      "source_class": "primary artifact inspected",
+      "publisher": "nexu-io (per-skill MIT authors: alchaincyf, Matt Pocock, Lin Zhihuang)",
+      "fetched": "2026-12-20",
+      "source_date_or_version": "Apache-2.0 root, per-skill MIT on cited files; commit 7f5c0c0d96313388847a0a3aa66a87b7fb6b020d (2026-12-20)",
+      "commit": "7f5c0c0d96313388847a0a3aa66a87b7fb6b020d",
+      "access": "See source-map.md#external-tool-and-pipeline-audit-receipts for the access and audit receipt.",
+      "private": false
+    },
+    {
+      "id": "S-TC-018",
+      "title": "LottieFiles/motion-design-skill — motion philosophy, choreography, entrance/exit, and quality checklist",
+      "canonical_url": "https://github.com/LottieFiles/motion-design-skill/tree/d77a9fc8cb371cab1ba5420df5bfd232cd14c9bb",
+      "source_class": "primary artifact inspected",
+      "publisher": "LottieFiles",
+      "fetched": "2026-12-20",
+      "source_date_or_version": "MIT; commit d77a9fc8cb371cab1ba5420df5bfd232cd14c9bb (2026-10-16)",
+      "commit": "d77a9fc8cb371cab1ba5420df5bfd232cd14c9bb",
+      "access": "See source-map.md#external-tool-and-pipeline-audit-receipts for the access and audit receipt.",
+      "private": false
     }
   ]
 }
