@@ -6,7 +6,7 @@ This note records what each renderer route's public sources expose, what remains
 
 Method step 5 in `methods/prepare-explainer-video.md` chooses the route for each learner job. This table records each route's public evidence, dependencies, and local status.
 
-Local runs in this workshop have taken the HyperFrames route through render and agent final review, with each final review bound to its MP4 checksum. Live-app capture and Blender 3D plates + transparent 2D overlay have each run locally through full assembly and review. No other route has been trialed, so trial each one before claiming that it works.
+Local runs in this workshop have taken the HyperFrames route through render and agent final review, with each final review bound to its MP4 checksum. Live-app capture has run once locally, through render and agent review of per-sentence stills. Blender 3D plates + transparent 2D overlay has run locally through full assembly and review. No other route has been trialed, so trial each one before claiming that it works.
 
 | Route | Public method evidence | Dependencies / disqualifiers | Current status |
 |---|---|---|---|
@@ -16,7 +16,7 @@ Local runs in this workshop have taken the HyperFrames route through render and 
 | ManimCommunity + Manim Voiceover | Low-quality scene loop; `VoiceoverScene`, `tracker.duration`, bookmarks; recorded service after motion settles (S-TC-003) | Python/ManimCommunity/FFmpeg; provider credentials or microphone; weak fit for arbitrary UI/brand layouts. Distinct from `3b1b/manim` (ManimGL, S-TC-012), which lacks `VoiceoverScene`/`tracker.duration` and imports `rendercanvas.glfw` | Preferred for formula-heavy work; no local audio trial here |
 | Motion Canvas + agent plugin | Editor HTTP endpoints for status, seek, screenshot, scene graph, errors, render; MP4 through FFmpeg | Node/Vite/TypeScript, open editor/browser, FFmpeg; published setup pins Vite 5; programmable sound is alpha | Viable alternative; no local trial here |
 | HTML/Canvas | Examples lane and toolchain lane expose code-first Canvas/WebGL workflows, but execution receipts are absent | Browser capture/audio/mixing and route-specific tooling must be supplied; the scorecard still applies | Available alternative; exact implementation is job-specific |
-| Blender 3D plates + transparent 2D overlay | Workshop-built from local production use; headless Blender renders 3D frame plates, HyperFrames renders a transparent 2D type/HUD pass on CPU, and FFmpeg composites and encodes the final MP4 | Blender CLI, FFmpeg, HyperFrames/Node for the 2D pass, and practical GPU capacity (native GPU or cloud GPU burst for full-length films; slow on constrained or virtualized GPUs) | Run locally; use selectively for hero plates or full-film when photoreal 3D lighting justifies the render cost |
+| Blender 3D plates + transparent 2D overlay | Workshop-built from local production use; no published method. Headless Blender renders 3D frame plates, HyperFrames renders a transparent 2D pass on CPU, and FFmpeg composites and encodes the MP4 | Blender CLI, FFmpeg, HyperFrames/Node for the 2D pass, and GPU capacity for 3D rendering | Run locally; use for short hero plates, or full-length films when physically lit 3D justifies the render cost |
 | Pexo | Hosted relay requires credentials/account/credits and transmits approved briefs/assets; adjacent proxy evidence covers per-shot media/audio orchestration | Hosted service boundary, provider billing, data transfer, MIT/MIT-0 metadata conflict, final assembly opaque | Optional hosted route; no local trial here |
 
 ## What HyperFrames renders
@@ -46,21 +46,15 @@ The cue log keeps the approved audio as the timing authority without aligning se
 
 ## What Blender 3D plates + transparent 2D overlay renders
 
-When a lesson relies on physically lit 3D models, realistic materials, or natural environments that browser WebGL approximates poorly, split 3D rendering from 2D typography and overlays:
+When a lesson needs physically lit 3D models or materials that browser WebGL approximates poorly, split 3D rendering from 2D typography and overlays:
 
 ```text
 Blender CLI (EEVEE or Cycles) → 3D PNG frame plates
 HyperFrames (CPU, transparent PNG) → 2D captions, labels, and HUD
-  → FFmpeg RGB overlay + single explicit BT.709 H.264 encode + approved audio
+  → FFmpeg RGB composite + single BT.709 encode + approved audio
 ```
 
-Splitting the passes avoids a second lossy encode, keeps GPU memory off the 2D pass, lets copy or caption edits re-render in minutes without touching the 3D plates, and keeps frame-based caption audits free of moving 3D background noise. Compositing transparent 2D plates over PNG 3D plates in FFmpeg preserves sharper color and faster turnaround than decoding `<video>` plates inside a browser compositor.
-
-Choose the 3D tier to match hardware and film length:
-
-- **Browser 3D (WebGL / three.js inside HyperFrames):** Default for multi-minute continuous 3D explainers on local dev hardware. Fast iteration, low render time, and native DOM-synced overlays.
-- **Selective Blender hero plates (hybrid):** Best local trade-off when photoreal lighting matters only for key establishing or reveal beats. Render short hero plates in Blender and cut them with browser-rendered diagrams for the rest of the film.
-- **Full-film Blender:** Practical for short showcase films or runs with fast native GPU rendering (or bursting a packed `.blend` file to a cloud GPU). On mid-range or virtualized GPUs, rendering an entire multi-minute continuous 3D film in Blender takes an order of magnitude longer than browser WebGL.
+Splitting the passes avoids a second lossy encode, avoids decoding heavy video plates inside a browser compositor, and lets copy or caption edits re-render without touching the 3D plates. The cost is GPU render time, so multi-minute local 3D explainers usually default to browser WebGL inside HyperFrames, leaving Blender for short hero plates or runs with fast native or cloud GPU capacity.
 
 The route-specific acceptance traps for HyperFrames, live-app capture, and Blender 3D plates are in `methods/renderer-traps.md`.
 
