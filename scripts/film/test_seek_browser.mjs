@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createServer } from 'node:net';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -123,4 +124,15 @@ test('a lost WebGL context stops the run', { skip }, t => {
   const result = render(folder, 'film.mp4', '--workers', '1', '--gpu', 'off');
   assert.equal(result.status, 1);
   assert.match(result.stderr, /lost its WebGL context/);
+});
+
+test('a Wayland display that never answers does not hang the browser', { skip }, async t => {
+  const folder = project(t, { script: TIMELINE('') }), display = join(folder, 'wayland');
+  // This process is busy while the renderer runs, so nothing ever answers on the socket.
+  const server = createServer().listen(display);
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => server.close());
+  const output = join(folder, 'film.mp4');
+  const result = spawnSync('node', [RENDER, '--project', folder, '--fps', '10', output], { encoding: 'utf8', timeout: 60000, env: { ...process.env, WAYLAND_DISPLAY: display } });
+  assert.equal(result.status, 0, result.stderr);
 });
