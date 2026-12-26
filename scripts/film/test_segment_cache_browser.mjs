@@ -99,6 +99,14 @@ for (const [kind, view] of [['DOM', {}], ['canvas', CANVAS]]) {
   });
 }
 
+test('captions of one scene that start between frames are redrawn alone', { skip }, t => {
+  const project = film(t, CANVAS), between = captions => captions.map(caption => ({ ...caption, scene_id: 's01', start: caption.start && caption.start + 0.04, end: caption.end + 0.04 }));
+  project.captions(between(CAPTIONS));
+  assert.equal(reused(project), '0 of 3');
+  project.captions(between(reword(1)));
+  assert.match(render(project).stdout, /cache: 2 of 3 segments reused, 10 of 30 frames drawn/);
+});
+
 test('a DOM scene that moves by whole frames keeps its segments', { skip }, t => {
   const project = film(t);
   assert.equal(reused(project), '0 of 3');

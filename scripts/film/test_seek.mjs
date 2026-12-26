@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { argumentsFor, stillTimes, renderRange, chromiumLaunchArgs, loadTimeoutMilliseconds } from './seek-browser.mjs';
 import { concatList, frameRanges } from './render-seek.mjs';
 import { chooseEncoder, encoderSettings, ffmpegThreads, JPEG_TO_BT709, PNG_TO_BT709 } from './encoder.mjs';
-import { SegmentCache, sceneRanges, worstBlockDifference } from './segment-cache.mjs';
+import { SegmentCache, captionRanges, worstBlockDifference } from './segment-cache.mjs';
 import { gpuArguments, gpuMode, isHardware, launchOnGpu } from './browser-gpu.mjs';
 
 const ffmpegMissing = spawnSync('ffmpeg', ['-version']).status !== 0 && 'ffmpeg required';
@@ -113,10 +113,10 @@ test('pure red captures become BT.709 red', { skip: ffmpegMissing }, () => {
   }
 });
 
-test('segments restart at each scene and hold at most 96 frames', () => {
-  assert.deepEqual(sceneRanges(0, 250, [100, 0, 100]), [{ first: 0, last: 96 }, { first: 96, last: 100 }, { first: 100, last: 196 }, { first: 196, last: 250 }]);
-  assert.deepEqual(sceneRanges(50, 200, []), [{ first: 50, last: 146 }, { first: 146, last: 200 }], 'a page without captions gets a fixed grid');
-  assert.deepEqual(sceneRanges(50, 90, [0, 50, 90, 400]), [{ first: 50, last: 90 }]);
+test('segments restart at each caption and hold at most 96 frames', () => {
+  assert.deepEqual(captionRanges(0, 250, [100, 0, 100]), [{ first: 0, last: 96 }, { first: 96, last: 100 }, { first: 100, last: 196 }, { first: 196, last: 250 }]);
+  assert.deepEqual(captionRanges(50, 200, []), [{ first: 50, last: 146 }, { first: 146, last: 200 }], 'a page without captions gets a fixed grid');
+  assert.deepEqual(captionRanges(50, 90, [0, 50, 90, 400]), [{ first: 50, last: 90 }]);
 });
 
 test('a small stale spot counts and a missing frame is refused', { skip: ffmpegMissing }, t => {
@@ -142,7 +142,7 @@ function cacheFolder(t) {
 test('another browser, GPU, encoder, frame rate or capture format misses the cache', { skip: ffmpegMissing }, async t => {
   const folder = cacheFolder(t), cache = new SegmentCache(join(folder, 'cache')), pageFile = join(folder, 'index.html');
   writeFileSync(pageFile, '<p>An invented page</p>');
-  const page = { evaluate: async callback => String(callback).includes('scene_id') ? [] : null };
+  const page = { evaluate: async callback => String(callback).includes('FILM') ? [] : null };
   const run = { page, inputs: new Set([pageFile]), browser: { version: () => '1.0' }, renderer: null, format: 'png', settings: encoderSettings('libx264', '4'), project: folder, first: 0, last: 10, fps: 30, trustSignatures: false };
   const path = async change => (await cache.plan({ ...run, ...change }))[0].cachePath, original = await path({});
   assert.equal(await path({}), original);

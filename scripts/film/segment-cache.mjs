@@ -18,9 +18,9 @@ const REPEAT_NOISE = 10;
 
 export const hash = value => createHash('sha256').update(value).digest('hex');
 
-// Segments restart at each scene, so moving one scene leaves the segments of the others whole.
-export function sceneRanges(first, last, sceneStarts) {
-  const starts = [first, ...new Set(sceneStarts.filter(frame => frame > first && frame < last).sort((a, b) => a - b))], ranges = [];
+// Segments restart where a caption starts, so rewording one or moving a scene leaves the segments of the others whole.
+export function captionRanges(first, last, captionStarts) {
+  const starts = [first, ...new Set(captionStarts.filter(frame => frame > first && frame < last).sort((a, b) => a - b))], ranges = [];
   starts.forEach((start, index) => {
     const end = starts[index + 1] ?? last;
     for (let from = start; from < end; from += SEGMENT_FRAMES) ranges.push({ first: from, last: Math.min(end, from + SEGMENT_FRAMES) });
@@ -100,11 +100,7 @@ export class SegmentCache {
   async plan({ page, inputs, browser, renderer, format, settings, project, first, last, fps, trustSignatures }) {
     this.identity = JSON.stringify([TOOL_FILES.map(path => hash(readFileSync(path))), browser.version(), renderer, format, settings, fps,
       spawnSync('ffmpeg', ['-version'], { encoding: 'utf8' }).stdout]);
-    const sceneStarts = await page.evaluate(() => {
-      const starts = {};
-      for (const { scene_id: scene, start } of window.FILM?.captions ?? []) if (scene) starts[scene] = Math.min(starts[scene] ?? Infinity, start);
-      return Object.values(starts);
-    });
+    const captionStarts = await page.evaluate(() => (window.FILM?.captions ?? []).map(({ start }) => start));
     this.captions = await page.evaluate(() => window.__separableCaptions());
     // A page that opens with a canvas has no signatures, and drawing it just to learn that costs as much as rendering it.
     this.signatures = trustSignatures && format === 'png' ? await signFrames(page, first, last, fps) : [];
@@ -114,10 +110,12 @@ export class SegmentCache {
     const digest = files => hash(JSON.stringify(files.map(([name, content]) => [name, hash(content)])));
     const pictureFiles = digest(contents.filter(([name]) => !code.has(extname(name))));
     const everyFile = digest(contents.map(([name, content]) => [name, this.captions && extname(name) === '.js' ? withoutCaptionTexts(content.toString()) : content]));
-    return sceneRanges(first, last, sceneStarts.map(start => Math.round(start * fps))).map(range => {
+    // The first frame that shows each caption, with slack for times rounded to milliseconds.
+    const firstFrames = captionStarts.map(start => Math.ceil(start * fps - 0.05));
+    return captionRanges(first, last, firstFrames).map(range => {
       const signatures = this.signatures.slice(range.first - first, range.last - first), signed = signatures.length > 0 && signatures.every(Boolean);
       const shown = (this.captions ?? []).flatMap((caption, index) => (
-        caption.start < (range.last - 0.5) / fps && caption.end > range.first / fps ? [index] : []));
+        firstFrames[index] < range.last && caption.end > range.first / fps ? [index] : []));
       const drawnFrom = signed ? ['signatures', pictureFiles, signatures] : ['files', everyFile, range, shown.map(index => this.captions[index].text)];
       const path = join(this.folder, `segment-${hash(this.identity + JSON.stringify(drawnFrom))}.mp4`);
       return { ...range, frameCount: range.last - range.first, signatures: signed ? signatures : null, shown, cachePath: path, reused: existsSync(path) };
