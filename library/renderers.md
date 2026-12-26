@@ -51,7 +51,8 @@ When a lesson needs physically lit 3D models or materials that browser WebGL app
 ```text
 Blender CLI (EEVEE or Cycles) → 3D PNG frame plates
 HyperFrames (CPU, transparent PNG) → 2D captions, labels, and HUD
-  → FFmpeg RGB composite + single BT.709 encode + approved audio
+  → composite.py: cuts, dissolves and overlay in RGB + single BT.709 encode
+  → render.py --skip-render: approved audio
 ```
 
 Splitting the passes avoids a second lossy encode, avoids decoding heavy video plates inside a browser compositor, and lets copy or caption edits re-render without touching the 3D plates. The cost is GPU render time, so multi-minute local 3D explainers usually default to browser WebGL inside HyperFrames, leaving Blender for short hero plates or runs with fast native or cloud GPU capacity.

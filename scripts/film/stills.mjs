@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { argumentsFor, stillTimes, launchBrowser, loadTimeoutMilliseconds, openPage, pageDuration, seekPage, assertPageHealthy } from './seek-browser.mjs';
+import { BROWSER_OPTIONS, argumentsFor, browserSettings, stillTimes, openFilm, pageDuration, seekPage, assertPageHealthy } from './seek-browser.mjs';
 
 const usage = `Save stills from a paused composition or capture each section.sheet of a frames page.
   node scripts/film/stills.mjs --project DIR OUT_DIR TIME...
@@ -8,19 +8,18 @@ const usage = `Save stills from a paused composition or capture each section.she
   node scripts/film/stills.mjs --project DIR OUT_DIR --sheets [--page frames.html]
 Each still is a 1920x1080 t<time>.png in OUT_DIR. With --sheets, --page defaults to frames.html.
 Writes OUT_DIR/sfx.json from window.SFX, or [] when absent.
-See seek-browser.mjs for browser setup, page selection and capture guards.`;
+See seek-browser.mjs for browser setup, page selection, GPU choice and capture guards.`;
 
 async function main() {
   if (process.argv.includes('--help')) { console.log(usage); return; }
-  const { options, positional, project } = argumentsFor(process.argv.slice(2), ['--project', '--page', '--every', '--sheets', '--load-timeout']);
+  const { options, positional, project } = argumentsFor(process.argv.slice(2), [...BROWSER_OPTIONS, '--every', '--sheets'], ['--sheets']);
   if (!positional.length) throw new Error('OUT_DIR is required');
   const output = resolve(positional.shift()), sheets = !!options['--sheets'];
   if (sheets && (positional.length || options['--every'])) throw new Error('--sheets cannot be combined with times');
   const times = sheets ? [] : stillTimes(positional, options['--every']);
-  const browser = await launchBrowser(project);
+  const { browser, page, errors } = await openFilm(project, options['--page'] || process.env.PAGE || (sheets ? 'frames.html' : 'index.html'),
+    { needsTimeline: !sheets, ...browserSettings(options) });
   try {
-    const { page, errors } = await openPage(browser, project, options['--page'] || process.env.PAGE || (sheets ? 'frames.html' : 'index.html'),
-      { needsTimeline: !sheets, loadTimeout: loadTimeoutMilliseconds(options) });
     mkdirSync(output, { recursive: true });
     let count;
     if (sheets) {

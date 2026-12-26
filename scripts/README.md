@@ -24,13 +24,14 @@ Narration, cues, captions, film data and storyboards share [audio/text_tokens.py
 
 - Use `build_data.py` for composition data. Its header owns measured and estimated timing, and the translation rules below own cue mapping.
 - Use `build_scenes.py --project DIR --template FILE [sNN ...]` to assemble scene fragments when a composition uses a page template. Its help owns placeholders, duration, closures and separate selected-scene outputs.
-- Use `render.py` through [M5](../templates/production-prompt.md). Its source owns renderer fixes, browser selection, `--skip-render` and `encoded_true_peak()` for callers mixing a master.
+- Use `render.py` through [M5](../templates/production-prompt.md). Its source owns renderer fixes, browser selection, `--skip-render`, `--cache` and `encoded_true_peak()` for callers mixing a master.
 - Use [stills.mjs](film/stills.mjs) for layout and pose inspection, and [sheet.py](film/sheet.py) for pose comparisons. Their help owns capture modes, outputs and guards.
 - Use [audit_frames.mjs](film/audit_frames.mjs) through [M4](../templates/production-prompt.md) to find clipped, caption-band and overlapping text in hold frames before a render. Its help owns sampling and checks.
-- Use [render-seek.mjs](film/render-seek.mjs) directly or through `make_film.py --renderer seek` for the host-browser route. Its help owns capture ranges, retained segments and standalone audio post-processing. [Write a scene](../templates/composition/README.md#write-a-scene) covers timeline registration.
+- Use [render-seek.mjs](film/render-seek.mjs) directly or through `make_film.py --renderer seek` for the host-browser route. Its help owns capture ranges, repeated-frame skipping, encoder choice, retained segments and standalone audio post-processing. [Write a scene](../templates/composition/README.md#write-a-scene) covers timeline registration.
+- Use [composite.py](film/composite.py) to cut and dissolve rendered PNG plates under a transparent layer. Its help owns the spec format and checks.
 - Use `check_film.py` through [M5 and M6](../templates/production-prompt.md). [Step 8 of the prepare method](../methods/prepare-explainer-video.md#8-run-machine-checks-and-bounded-checkpoints) owns the motion and freeze gates.
 
-The JavaScript browser tools share [seek-browser.mjs](film/seek-browser.mjs), whose header owns browser setup, page selection, request restrictions, readiness and page errors.
+The JavaScript browser tools share [seek-browser.mjs](film/seek-browser.mjs), whose header owns browser setup, page selection, GPU choice, request restrictions, readiness and page errors. [encoder.mjs](film/encoder.mjs) owns the colour conversion and the H.264 settings.
 
 ## run/
 
@@ -68,8 +69,10 @@ To add music or effects, run through `--to data`, capture events with `stills.mj
 
 ## Tests
 
-Run `scripts/run/py -m unittest discover -s scripts/DIR` for `audio`, `film`, `storyboard` and `run`, with `scripts/run/heavy` in front for `audio`, `film` and `storyboard`, because they load Stanza's English model. Tests need Setup's English Stanza model and eSpeak, use mocks for other languages and need no files under `local/`. Audio tests load no speech models. Run tests use tiny commands and mocked production tools, and the lock test needs permission to lower process priority. No test voices or renders a film or accesses the network.
+Run `scripts/run/py -m unittest discover -s scripts/DIR` for `audio`, `film`, `storyboard` and `run`, with `scripts/run/heavy` in front for `audio`, `film` and `storyboard`, because they load Stanza's English model. Tests need Setup's English Stanza model and eSpeak, use mocks for other languages and need no files under `local/`. Audio tests load no speech models. Run tests use tiny commands and mocked production tools, and the lock test needs permission to lower process priority. No Python test voices a film, opens a browser or accesses the network.
 
-Run the browser-free JavaScript tests with `node --test scripts/film/test_seek.mjs scripts/film/test_audit_frames.mjs scripts/film/test_space.mjs`. Tool coverage lives in `test_build_data.py`, `test_render.py`, `test_storyboard.py`, [test_mix.py](audio/test_mix.py), [test_sheet.py](film/test_sheet.py), [test_seek.mjs](film/test_seek.mjs), [test_audit_frames.mjs](film/test_audit_frames.mjs) and [test_space.mjs](film/test_space.mjs).
+Run the browser-free JavaScript tests with `node --test scripts/film/test_seek.mjs scripts/film/test_audit_frames.mjs scripts/film/test_space.mjs`. Tool coverage lives in `test_build_data.py`, `test_render.py`, `test_composite.py`, `test_check_film.py`, `test_storyboard.py`, [test_mix.py](audio/test_mix.py), [test_sheet.py](film/test_sheet.py), [test_seek.mjs](film/test_seek.mjs), [test_audit_frames.mjs](film/test_audit_frames.mjs) and [test_space.mjs](film/test_space.mjs).
+
+The `test_*_browser.mjs` files render small invented pages in the installed Chrome and need ffmpeg. Run them with `PLAYWRIGHT=PATH/TO/playwright/index.js scripts/run/heavy node --test scripts/film/test_*_browser.mjs`. Without `PLAYWRIGHT` they skip every test.
 
 See [Polish each take](../methods/voice-explainer-video.md#polish-each-take) for processing and the [trial report](../library/voice-polish-measurements.md#reproduce) for its measurement command.

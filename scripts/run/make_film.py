@@ -5,6 +5,7 @@ import json
 import math
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -49,11 +50,29 @@ def split_sentences(texts):
     return [[sentence["text"] for sentence in split] for split in json.loads(result.stdout)]
 
 
-def validate_inputs(args):
+def validate_picture_restart(args, script, source, timing):
+    """Check a render or check restart against the timed sentences, so it does not wait for Stanza to load."""
+    # Every earlier start compares sentence splits and sentence counts, and a render uses only what those starts wrote.
+    words = {f"s{num:02d}": "".join(text.split()) for num, text, _ in script}
+    spoken = {scene["id"]: "".join("".join(scene["narration"]).split()) for scene in source}
+    if len(spoken) != len(source) or spoken != words:
+        raise ValueError("scenes JSON must match the script's scene IDs and narration")
+    sentences = json.loads(timing.read_text()).get("sentences", [])
+    for num, _, names in script:
+        for name in names:
+            sentence_time(name, f"s{num:02d}", sentences)
+    if args.key_script:
+        cue_keys(args.script, args.key_script)
+
+
+def validate_inputs(args, timing):
     script = list(scenes(args.script))
     if not script:
         raise ValueError("script has no scenes")
     source = json.loads(args.scenes.read_text())
+    if STEPS.index(args.start) >= STEPS.index("render"):
+        validate_picture_restart(args, script, source, timing)
+        return
     parts = [[text] if isinstance(text, str) else text for text in (scene["narration"] for scene in source)]
     key = list(scenes(args.key_script)) if args.key_script else []
     # One process splits every text, because loading Stanza takes seconds.
@@ -99,7 +118,11 @@ def main():
         }[name])
     parser.add_argument("--renderer", choices=("hyperframes", "seek"), default="hyperframes",
                         help="Render through HyperFrames or scripts/film/render-seek.mjs plus render.py --skip-render; "
-                             "the default is hyperframes. Seek writes a .silent.mp4 intermediate beside --out and removes it after muxing.")
+                             "the default is hyperframes. Seek keeps its segments in a .silent folder beside --out and removes it after muxing.")
+    parser.add_argument("--gpu", choices=("auto", "on", "off"), help="Pass this to render-seek.mjs, which owns the default.")
+    parser.add_argument("--encoder", help="Pass this H.264 encoder to render-seek.mjs, which owns the default and lists the choices.")
+    parser.add_argument("--workers", type=int, help="Pass this page count to render-seek.mjs, which owns the default.")
+    parser.add_argument("--load-timeout", type=float, help="Pass this limit in seconds to render-seek.mjs, which owns the default.")
     parser.add_argument("--hf", type=Path, help="Run this installed HyperFrames CLI; required when --renderer hyperframes runs render.")
     parser.add_argument("--voice", required=True, help="Use this configured narration voice.")
     parser.add_argument("--language", required=True, help="Use this narration language code.")
@@ -150,18 +173,22 @@ def main():
         parser.error("--renderer seek renders at 1920x1080 and does not support --size")
     if args.renderer == "seek" and extra:
         parser.error("arguments after -- are only supported with --renderer hyperframes")
+    seek_options = [item for name in ("gpu", "encoder", "workers", "load_timeout") if getattr(args, name) is not None
+                    for item in ("--" + name.replace("_", "-"), getattr(args, name))]
+    if args.renderer != "seek" and seek_options:
+        parser.error(f"{seek_options[0]} needs --renderer seek")
     if args.mix is not None and STEPS.index(args.start) < STEPS.index("render"):
         parser.error("--mix needs --from render or check, because earlier steps change what the mix contains")
     if args.mix is not None and not args.mix.is_file():
         raise ValueError(f"mixed master not found: {args.mix}")
-    validate_inputs(args)
     audio = (args.audio or args.project / "audio").resolve()
     timing, words = audio / "timing.json", audio / "words.json"
+    validate_inputs(args, timing)
     captions, cues = audio / "captions.json", audio / "cues.json"
     master = args.mix or audio / "narration.wav"
     if renders and args.out.exists():
         raise ValueError(f"{args.out} exists; choose a new --out before rerendering")
-    silent = args.out.with_name(f"{args.out.stem}.silent.mp4") if renders and args.renderer == "seek" else None
+    silent = args.out.with_name(f"{args.out.stem}.silent") if renders and args.renderer == "seek" else None
     if silent is not None and silent.exists():
         raise ValueError(f"{silent} exists; remove it or choose a new --out before rerendering")
     if not (args.project / "index.html").is_file():
@@ -210,11 +237,12 @@ def main():
                 check_mixed_audio(audio, args.mix, args.language)
             duration = json.loads(timing.read_text())["duration"] + args.tail
             if args.renderer == "seek":
+                segments = silent / "film.ffconcat"
                 execute(["node", SCRIPTS / "film/render-seek.mjs", "--project", args.project,
-                         "--page", "index.html", "--fps", args.fps, silent], heavy=True)
-                execute([sys.executable, SCRIPTS / "film/render.py", "--skip-render", silent,
+                         "--page", "index.html", "--fps", args.fps, *seek_options, segments], heavy=True)
+                execute([sys.executable, SCRIPTS / "film/render.py", "--skip-render", segments,
                          "--out", args.out, "--narration", master, "--expect-seconds", duration], heavy=True)
-                silent.unlink(missing_ok=True)
+                shutil.rmtree(silent)
             else:
                 command = [sys.executable, SCRIPTS / "film/render.py", "--hf", args.hf, "--project", args.project,
                            args.composition, "--out", args.out, "--narration", master, "--expect-seconds", duration]
@@ -222,9 +250,8 @@ def main():
                     command += ["--", *extra]
                 execute(command, heavy=True)
         elif step == "check":
-
             band = ["--caption-band", args.caption_band] if args.caption_band else []
-            execute([sys.executable, SCRIPTS / "film/check_film.py", args.out, "--timing", timing,
+            execute([SCRIPTS / "run/py", SCRIPTS / "film/check_film.py", args.out, "--timing", timing,
                      "--captions", captions, "--narration", master, "--tail", args.tail,
                      "--pacing", args.pacing, "--holds", args.holds, "--uncaptioned", args.uncaptioned,
                      *band, "--size", args.size, "--fps", args.fps], heavy=True)

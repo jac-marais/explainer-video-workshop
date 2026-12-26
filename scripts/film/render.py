@@ -3,7 +3,7 @@
 
   render.py --hf HYPERFRAMES_CLI_OR_HF_SH --project DIR COMPOSITION -o OUT.mp4 [--narration WAV]
             [--expect-seconds S] [--relabel-601] [--mark RUN_STATE.md PHASE SESSION...] [-- extra hyperframes args]
-  render.py --skip-render INPUT.mp4 -o OUT.mp4 [same options]
+  render.py --skip-render INPUT.mp4|SEGMENTS.ffconcat -o OUT.mp4 [same options] [--cache DIR]
 
 COMPOSITION is passed to `hyperframes render DIR -c COMPOSITION`; use `.` for DIR/index.html.
 The render runs on host Chrome with the GPU (HYPERFRAMES_BROWSER_PATH if set, else Google Chrome on macOS or the
@@ -16,7 +16,8 @@ and names the next free OUT.vN.mp4. Work happens in a temporary folder beside OU
 
 --narration replaces the render's audio with the approved master as dual-mono stereo AAC (video is
 stream-copied), padded with silence to the video length, and fails if its integrated loudness moves
-more than 0.5 LU. --expect-seconds fails unless the frame count is within one frame of S x fps.
+more than 0.5 LU. --cache DIR keeps the encoded narration and its loudness under a hash of the master, the filter, the
+encoder settings and the ffmpeg version, so a rebuild with the same narration does not encode it again. --expect-seconds fails unless the frame count is within one frame of S x fps.
 --relabel-601 retags the colour matrix as BT.601 in the bitstream and the MP4 box, without
 re-encoding. Use it only for a render whose pixels measure as BT.601: a Docker image built
 on ffmpeg 5.1 writes BT.601 pixels under a BT.709 tag, while the host CLI with ffmpeg 9.0.2 writes true
@@ -26,11 +27,12 @@ Run check_film.py on OUT afterwards.
 encoded_true_peak(WAV) is for a caller that mixes its own master: AAC can raise the true peak above the WAV's, so
 measure the master as --narration will encode it before it reaches check_film.py's ceiling.
 """
-import argparse, os, re, shutil, subprocess, sys, tempfile
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_film import loudness, probe, rate, stream  # noqa: E402
+from check_film import file_hash, input_arguments, loudness, measure_sound, probe, rate, store, stream  # noqa: E402
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 LINUX_BROWSERS = ("google-chrome", "chromium", "chromium-browser")
@@ -46,16 +48,39 @@ def host_browser():
 def narration_filter(video_seconds=None):
     """The --narration audio filter: dual-mono 48 kHz, padded in whole AAC frames to the video length if given."""
     f = "aresample=48000,pan=stereo|c0=c0|c1=c0"
+    # Whole AAC frames only, so the audio cannot outrun the picture.
     return f + f",apad=whole_len={int(video_seconds * 48000) // 1024 * 1024}" if video_seconds is not None else f
+
+
+def encode_narration(wav, encoded, video_seconds=None):
+    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", Path(wav).resolve(), "-af", narration_filter(video_seconds)] + aac_args()
+                   + [encoded], stdin=subprocess.DEVNULL, check=True)
 
 
 def encoded_true_peak(wav):
     """True peak (dBTP) of a mono master after the AAC encoding that --narration applies."""
     with tempfile.TemporaryDirectory() as d:
         encoded = Path(d) / "encoded.m4a"
-        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", Path(wav).resolve(), "-af", narration_filter()] + aac_args()
-                       + [encoded], stdin=subprocess.DEVNULL, check=True, capture_output=True)
+        encode_narration(wav, encoded)
         return loudness(encoded)[1]
+
+
+def narration_track(wav, video_seconds, work, cache=None):
+    """The master as an AAC file ready to stream-copy."""
+    encoded = work / "narration.m4a"
+    if cache is None:
+        encode_narration(wav, encoded, video_seconds)
+        return encoded
+    ffmpeg = subprocess.run(["ffmpeg", "-version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True).stdout
+    recipe = json.dumps([file_hash(wav), narration_filter(video_seconds), aac_args(), ffmpeg])
+    prefix = f"narration-{hashlib.sha256(recipe.encode()).hexdigest()}-"
+    for track in cache.glob(f"{prefix}*.m4a"):
+        if track.stem == prefix + file_hash(track):
+            print(f"narration: reused {track.name}")
+            return track
+    encode_narration(wav, encoded, video_seconds)
+    store(cache / f"{prefix}{file_hash(encoded)}.m4a", encoded.read_bytes())
+    return encoded
 
 
 def next_free(out):
@@ -89,8 +114,9 @@ def main():
     ap.add_argument("--hf", type=Path)
     ap.add_argument("--project", type=Path)
     ap.add_argument("-o", "--out", type=Path, required=True)
-    ap.add_argument("--skip-render", type=Path, metavar="INPUT.mp4", help="post-process an existing render instead")
+    ap.add_argument("--skip-render", type=Path, metavar="INPUT", help="post-process an existing render, or a .ffconcat list of segments, instead")
     ap.add_argument("--narration", type=Path)
+    ap.add_argument("--cache", type=Path, help="reuse the encoded narration from this folder, or keep it there")
     ap.add_argument("--expect-seconds", type=float)
     ap.add_argument("--relabel-601", action="store_true")
     ap.add_argument("--mark", nargs="+", metavar="ARG", help="RUN_STATE.md PHASE SESSION...")
@@ -103,12 +129,14 @@ def main():
     if out.exists():
         sys.exit(f"{out} exists and is never overwritten; use {next_free(out)}")
     if a.narration:
-        ch = stream(probe(a.narration), "audio")["channels"]
+        narration = probe(a.narration)
+        ch = stream(narration, "audio")["channels"]
         if ch != 1:
             sys.exit(f"narration has {ch} channels; the master must be mono")
 
     out.parent.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=f".{out.stem}.", dir=out.parent))
+    pool = ThreadPoolExecutor(2)
     try:
         if a.skip_render:
             raw = a.skip_render.resolve()
@@ -141,18 +169,22 @@ def main():
                 raise SystemExit("the render fell back to screenshot capture, which blanks the bottom 87 px; see methods/renderer-traps.md")
 
         final = work / "final.mp4"
-        cmd = ["ffmpeg", "-v", "error", "-nostdin", "-i", raw]
+        cmd = ["ffmpeg", "-v", "error", "-nostdin", *input_arguments(raw)]
         if a.narration:
-            vdur = float(stream(probe(raw), "video")["duration"])
-            ndur = float(probe(a.narration)["format"]["duration"])
+            measured = pool.submit(measure_sound, a.narration, a.cache)
+            source = probe(raw)
+            # A segment list has no stream duration, only a total.
+            vdur = float(stream(source, "video").get("duration") or source["format"]["duration"])
+            ndur = float(narration["format"]["duration"])
             if ndur > vdur + 0.02:
                 sys.exit(f"narration {ndur:.3f}s is longer than the video {vdur:.3f}s")
-            cmd += ["-i", a.narration.resolve(), "-map", "0:v:0", "-map", "1:a:0",
-                    # Whole AAC frames only, so the audio cannot outrun the picture.
-                    "-af", narration_filter(vdur)] + aac_args()
+            track = narration_track(a.narration, vdur, work, a.cache)
+            # The film gets these exact AAC packets, so their loudness is the film's.
+            encoded = pool.submit(measure_sound, track, a.cache)
+            cmd += ["-i", track, "-map", "0:v:0", "-map", "1:a:0"]
         else:
-            cmd += ["-map", "0", "-c:a", "copy"]
-        cmd += ["-c:v", "copy", "-movflags", "+faststart"]
+            cmd += ["-map", "0"]
+        cmd += ["-c", "copy", "-movflags", "+faststart"]
         if a.relabel_601:
             # Primaries and transfer stay BT.709 because the browser's pixels are sRGB; only the matrix was BT.601.
             cmd += ["-bsf:v", "h264_metadata=matrix_coefficients=6:colour_primaries=1:transfer_characteristics=1",
@@ -160,7 +192,7 @@ def main():
         sh(cmd + [final])
 
         if a.narration:
-            master, film = loudness(a.narration)[0], loudness(final)[0]
+            master, film = (sound.result()["integrated_lufs"] for sound in (measured, encoded))
             delta = film - master
             print(f"loudness: master {master} LUFS, MP4 {film} LUFS, delta {delta:+.2f} LU")
             if abs(delta) > 0.5:
@@ -182,6 +214,8 @@ def main():
         if work.exists():
             print(f"left the work folder {work} for inspection", file=sys.stderr)
         raise
+    finally:
+        pool.shutdown()
     print(f"wrote {out}")
 
     if a.mark:

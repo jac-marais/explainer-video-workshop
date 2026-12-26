@@ -26,6 +26,14 @@ Use these checks when the route is HyperFrames. They are route-specific acceptan
 
 These local HyperFrames runs show that the route works in this environment; they do not validate the renderer in general.
 
+## WebGL scene costs
+
+These rules hold for every route that draws a WebGL scene frame by frame:
+
+- Give a card over a WebGL canvas a denser background instead of `backdrop-filter`. The blur makes the browser composite the whole page again on every frame that shows it.
+- Draw each shadow map once per frame. With several render passes in three.js, set `renderer.shadowMap.autoUpdate = false` and set `needsUpdate` before the first pass only.
+- Load baked textures instead of painting them in JavaScript at page load, because every worker and every restart pays for the painting again.
+
 ## Live-app capture traps
 
 - The screencast sends a frame only when the screen changes. Hold each frame until the next one arrives to build constant-rate video. Use high-quality JPEG screencast frames, because Playwright's built-in video recording blurs code text.
@@ -38,9 +46,9 @@ These local HyperFrames runs show that the route works in this environment; they
 Use these checks when the route renders 3D plates in headless Blender and overlays a transparent 2D pass:
 
 - Verify the GPU backend on a short pilot before scaling. Headless EEVEE can silently fall back to CPU software rasterization (`llvmpipe`) with no error, making renders much slower.
-- Pass `-t "${BLENDER_THREADS:-4}"` to Blender and `-threads "${FFMPEG_THREADS:-4}"` to FFmpeg so they keep to the thread caps of `scripts/run/heavy`.
-- Render in chunked animation mode rather than per-frame launches so Blender reuses the graphics context while periodic restarts clear GPU driver memory leaks. Keep concurrent GPU workers within VRAM limits, render from frozen copies of scripts and `.blend` files so concurrent edits cannot drift mid-batch, and verify exact frame counts and valid PNG end markers (`IEND`) before assembly.
+- Pass `-t "${BLENDER_THREADS:-4}"` to Blender and `-threads "${FFMPEG_THREADS:-4}"` to any FFmpeg command of your own so they keep to the thread caps of `scripts/run/heavy`.
+- Render in chunked animation mode rather than per-frame launches so Blender reuses the graphics context while periodic restarts clear GPU driver memory leaks. Keep concurrent GPU workers within VRAM limits, render from frozen copies of scripts and `.blend` files so concurrent edits cannot drift mid-batch, and verify exact frame counts before assembly (`composite.py` checks that every file is present, complete and the same size).
 - When splitting a shot into chunks, seek explicitly (`frame_set`) and discard one warmup frame at each chunk start so motion-blur velocity and temporal history buffers initialize cleanly.
 - Keep Blender's compositor on CPU (`render.compositor_device = "CPU"`); GPU compositing under memory pressure can silently drop or corrupt passes while exiting 0. Pair blank-frame checks with a frame-to-frame color/luminance jump check so partial corruption or dropped passes cannot slip through.
-- Composite the transparent 2D pass over the 3D PNG plates in RGB (for example, FFmpeg `overlay=format=gbrp`), then convert once to limited-range BT.709 with explicit matrix, primaries, transfer, and range tags; FFmpeg's default YUV overlay path can silently shift colors.
+- Composite the plates and the transparent 2D pass with `scripts/film/composite.py`. It blends in RGB and converts once to limited-range BT.709 with explicit matrix, primaries, transfer, and range tags; FFmpeg's default YUV overlay path can silently shift colors.
 - Run frame-diff caption timing checks on the transparent 2D pass alone; checking the composite triggers false positives whenever 3D motion passes behind captions.

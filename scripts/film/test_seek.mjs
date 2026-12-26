@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { argumentsFor, stillTimes, renderRange, chromiumLaunchArgs, loadTimeoutMilliseconds } from './seek-browser.mjs';
-import { concatEntry, ffmpegThreads, JPEG_TO_BT709 } from './render-seek.mjs';
+import { concatList, frameRanges } from './render-seek.mjs';
+import { chooseEncoder, encoderSettings, ffmpegThreads, JPEG_TO_BT709, PNG_TO_BT709 } from './encoder.mjs';
+import { gpuArguments, gpuMode, isHardware, launchOnGpu } from './browser-gpu.mjs';
 
 const ffmpegMissing = spawnSync('ffmpeg', ['-version']).status !== 0 && 'ffmpeg required';
 
@@ -36,8 +38,58 @@ test('ffmpeg threads and browser renderer process cap', () => {
   assert.ok(chromiumLaunchArgs().includes('--renderer-process-limit=2'));
 });
 
-test('concat escapes apostrophes and preserves hashes', () => {
-  assert.equal(concatEntry("/tmp/clip-'#.mp4"), "file '/tmp/clip-'\\''#.mp4'\n");
+test('segment list escapes apostrophes and keeps every join on its frame', () => {
+  const list = concatList([{ path: "/tmp/clip-'#.mp4", frameCount: 1 }, { path: '/tmp/b.mp4', frameCount: 1 }, { path: '/tmp/c.mp4', frameCount: 1 }], 30);
+  assert.match(list, /^ffconcat version 1\.0\nfile '\/tmp\/clip-'\\''#\.mp4'\n/);
+  const durations = [...list.matchAll(/duration (\S+)/g)].map(match => match[1]);
+  assert.deepEqual(durations, ['0.033333', '0.033334', '0.033333']);
+});
+
+test('workers split a range without gaps', () => {
+  assert.deepEqual(frameRanges(24, 31, 2), [{ first: 24, last: 26 }, { first: 26, last: 28 }, { first: 28, last: 30 }, { first: 30, last: 31 }]);
+  assert.deepEqual(frameRanges(0, 1, 2), [{ first: 0, last: 1 }]);
+  assert.deepEqual(frameRanges(0, 5000, 1), [{ first: 0, last: 5000 }]);
+  const long = frameRanges(0, 5000, 2);
+  assert.equal(long.length, 21);
+  assert.ok(long.every(({ first }, index) => first === (long[index - 1]?.last ?? 0)));
+});
+
+test('an encoder that fails its test falls back to libx264 with a warning', () => {
+  const tried = [], warnings = [];
+  const choose = (name, platform, works) => chooseEncoder(name, '4', { platform, warn: line => warnings.push(line),
+    test: settings => { tried.push(settings.name); return works === settings.name ? null : 'no device'; } }).name;
+  assert.equal(choose('libx264', 'linux'), 'libx264');
+  assert.deepEqual([tried, warnings], [[], []]);
+  assert.equal(choose('auto', 'linux', 'h264_vaapi'), 'h264_vaapi');
+  assert.deepEqual(tried.splice(0), ['h264_nvenc', 'h264_vaapi']);
+  assert.equal(choose('auto', 'darwin', 'h264_videotoolbox'), 'h264_videotoolbox');
+  assert.equal(choose('h264_amf', 'win32'), 'libx264');
+  assert.equal(choose('auto', 'freebsd'), 'libx264');
+  assert.match(warnings.at(-1), /WARNING.*libx264/);
+  assert.throws(() => choose('mystery'), /--encoder needs one of/);
+  assert.ok(encoderSettings('libx264', '3').output.join(' ').includes('-crf 18 -threads 3'));
+});
+
+test('a graphics backend counts only when WebGL reaches hardware', async () => {
+  for (const mode of ['auto', 'on', 'off']) assert.equal(gpuMode({ '--gpu': mode }), mode);
+  assert.equal(gpuMode({}), 'auto');
+  assert.throws(() => gpuMode({ '--gpu': 'yes' }), /--gpu/);
+  for (const software of ['Google SwiftShader', 'llvmpipe (invented)', '', null]) assert.equal(isHardware(software), false);
+  assert.equal(isHardware('Example Graphics 100'), true);
+
+  let closed = 0;
+  const fakeLaunch = renderers => async backendArguments => {
+    const renderer = renderers[backendArguments.find(argument => argument.startsWith('--use-angle=')).slice('--use-angle='.length)];
+    if (renderer instanceof Error) throw renderer;
+    return { close: async () => { closed++; }, newPage: async () => ({ evaluate: async () => renderer, close: async () => {} }) };
+  };
+  const found = await launchOnGpu(fakeLaunch({ 'gl-egl': 'llvmpipe', vulkan: 'Example Graphics 100' }), { platform: 'linux' });
+  assert.equal(found.renderer, 'Example Graphics 100');
+  assert.equal(closed, 1);
+  const none = await launchOnGpu(fakeLaunch({ 'gl-egl': new Error('no display'), vulkan: null }), { platform: 'linux' });
+  assert.equal(none.browser, undefined);
+  assert.deepEqual(none.attempts, ['gl-egl: no display', 'vulkan: no WebGL']);
+  assert.ok(gpuArguments('metal').includes('--use-angle=metal'));
 });
 
 test('load timeout accepts positive seconds only', () => {
@@ -46,11 +98,13 @@ test('load timeout accepts positive seconds only', () => {
   for (const seconds of ['0', '-1', 'soon', 'Infinity']) assert.throws(() => loadTimeoutMilliseconds({ '--load-timeout': seconds }), /--load-timeout/);
 });
 
-test('a pure red JPEG becomes BT.709 red', { skip: ffmpegMissing }, () => {
-  const jpeg = spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=64x64,format=rgb24', '-frames:v', '1',
-    '-pix_fmt', 'yuvj420p', '-c:v', 'mjpeg', '-q:v', '2', '-f', 'image2pipe', '-']).stdout;
-  const { stdout, stderr } = spawnSync('ffmpeg', ['-v', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-i', '-', '-vf', JPEG_TO_BT709, '-f', 'rawvideo', '-'], { input: jpeg });
-  assert.equal(stdout.length, 64 * 64 * 1.5, String(stderr));
-  const [y, u, v] = [stdout[0], stdout[64 * 64], stdout[64 * 64 * 1.25]];
-  assert.ok(y >= 61 && y <= 64 && u >= 101 && u <= 103 && v >= 238 && v <= 241, `Y ${y}, U ${u}, V ${v}`);
+test('pure red captures become BT.709 red', { skip: ffmpegMissing }, () => {
+  for (const [codec, pixelFormat, filter] of [['mjpeg', 'yuvj420p', JPEG_TO_BT709], ['png', 'rgb24', PNG_TO_BT709]]) {
+    const image = spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=64x64,format=rgb24', '-frames:v', '1',
+      '-pix_fmt', pixelFormat, '-c:v', codec, '-q:v', '2', '-f', 'image2pipe', '-']).stdout;
+    const { stdout, stderr } = spawnSync('ffmpeg', ['-v', 'error', '-f', 'image2pipe', '-c:v', codec, '-i', '-', '-vf', filter, '-f', 'rawvideo', '-'], { input: image });
+    assert.equal(stdout.length, 64 * 64 * 1.5, String(stderr));
+    const [y, u, v] = [stdout[0], stdout[64 * 64], stdout[64 * 64 * 1.25]];
+    assert.ok(y >= 61 && y <= 64 && u >= 101 && u <= 103 && v >= 238 && v <= 241, `${codec}: Y ${y}, U ${u}, V ${v}`);
+  }
 });
