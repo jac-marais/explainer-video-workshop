@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { argumentsFor, stillTimes, launchBrowser, openPage, pageDuration, seekPage, assertPageHealthy } from './seek-browser.mjs';
+import { argumentsFor, stillTimes, launchBrowser, loadTimeoutMilliseconds, openPage, pageDuration, seekPage, assertPageHealthy } from './seek-browser.mjs';
 
 const usage = `Audit the text geometry of hold frames in a paused composition before rendering.
   node scripts/film/audit_frames.mjs --project DIR [--page FILE] --timing FILE [--caption-band X,Y,W,H]
@@ -44,7 +44,7 @@ export function validCaptionRect(rect, display = 'block') {
 }
 
 export function auditPlan(argv) {
-  const { options, positional, project } = argumentsFor(argv, ['--project', '--page', '--timing', '--caption-band', '--every']);
+  const { options, positional, project } = argumentsFor(argv, ['--project', '--page', '--timing', '--caption-band', '--every', '--load-timeout']);
   const hasTiming = '--timing' in options;
   const hasCaptionBand = '--caption-band' in options;
   const hasEvery = '--every' in options;
@@ -55,6 +55,7 @@ export function auditPlan(argv) {
   return {
     project,
     page: options['--page'] || process.env.PAGE || 'index.html',
+    loadTimeout: loadTimeoutMilliseconds(options),
     timingPath: hasTiming ? resolve(options['--timing']) : null,
     times,
     everyTo: hasEvery ? Number(options['--every'][2]) : null,
@@ -268,7 +269,7 @@ async function main() {
   const timing = plan.timingPath && JSON.parse(readFileSync(plan.timingPath, 'utf8'));
   const browser = await launchBrowser(plan.project);
   try {
-    const { page, errors } = await openPage(browser, plan.project, plan.page);
+    const { page, errors } = await openPage(browser, plan.project, plan.page, { loadTimeout: plan.loadTimeout });
     const duration = await pageDuration(page);
     const samples = timing ? sampleTimesFromTiming(timing, duration) : plan.times.map(time => ({ time }));
     if (samples.some(sample => sample.time > duration) || (plan.everyTo !== null && plan.everyTo > duration)) {

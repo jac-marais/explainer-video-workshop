@@ -2,6 +2,7 @@
 // project or PLAYWRIGHT.
 // PAGE supplies the page when --page is absent; ordinary captures default to index.html.
 // Capture allows file and data requests, waits for fonts and image decoding, and rejects page errors.
+// --load-timeout SECONDS (default 30) limits each wait for the page to load and for its timeline to register.
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { existsSync } from 'node:fs';
@@ -58,6 +59,12 @@ export function stillTimes(positional, every) {
   return times;
 }
 
+export function loadTimeoutMilliseconds(options) {
+  const seconds = Number(options['--load-timeout'] ?? 30);
+  if (!Number.isFinite(seconds) || seconds <= 0) throw new Error('--load-timeout needs a positive number of seconds');
+  return seconds * 1000;
+}
+
 export function chromiumLaunchArgs() {
   return ['--allow-file-access-from-files', '--renderer-process-limit=2'];
 }
@@ -70,7 +77,7 @@ export async function launchBrowser(project) {
     args: chromiumLaunchArgs() });
 }
 
-export async function openPage(browser, project, pageName, needsTimeline = true) {
+export async function openPage(browser, project, pageName, { needsTimeline = true, loadTimeout = 30000 } = {}) {
   const pagePath = resolve(project, pageName);
   if (!existsSync(pagePath)) throw new Error(`page does not exist: ${pagePath}`);
   const context = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, serviceWorkers: 'block' });
@@ -79,13 +86,19 @@ export async function openPage(browser, project, pageName, needsTimeline = true)
     const page = await context.newPage(), errors = [];
     page.on('pageerror', error => errors.push(String(error)));
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-    await page.goto(pathToFileURL(pagePath).href);
+    const timedOut = stage => () => {
+      throw new Error(`${stage} within ${loadTimeout / 1000} s; fix the page errors or raise --load-timeout: ${errors.join(' | ') || 'no page errors'}`);
+    };
+    await page.goto(pathToFileURL(pagePath).href, { timeout: loadTimeout }).catch(error => {
+      if (error.name !== 'TimeoutError') throw error;
+      timedOut('the page did not finish loading')();
+    });
     if (needsTimeline) {
       await page.waitForFunction(() => {
         const root = document.querySelector('[data-composition-id]');
         const timeline = window.__timelines?.[root?.dataset.compositionId || 'film'];
         return !!timeline;
-      }, null, { timeout: 30000, polling: 100 }).catch(() => { throw new Error(`timeline never registered: ${errors.join(' | ')}`); });
+      }, null, { timeout: loadTimeout, polling: 100 }).catch(timedOut('the timeline did not register'));
     }
     await page.evaluate(async () => {
       await document.fonts.ready;

@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { argumentsFor, stillTimes, launchBrowser, openPage, pageDuration, seekPage, assertPageHealthy } from './seek-browser.mjs';
+import { argumentsFor, stillTimes, launchBrowser, loadTimeoutMilliseconds, openPage, pageDuration, seekPage, assertPageHealthy } from './seek-browser.mjs';
 
 const usage = `Save stills from a paused composition or capture each section.sheet of a frames page.
   node scripts/film/stills.mjs --project DIR OUT_DIR TIME...
@@ -12,14 +12,15 @@ See seek-browser.mjs for browser setup, page selection and capture guards.`;
 
 async function main() {
   if (process.argv.includes('--help')) { console.log(usage); return; }
-  const { options, positional, project } = argumentsFor(process.argv.slice(2), ['--project', '--page', '--every', '--sheets']);
+  const { options, positional, project } = argumentsFor(process.argv.slice(2), ['--project', '--page', '--every', '--sheets', '--load-timeout']);
   if (!positional.length) throw new Error('OUT_DIR is required');
   const output = resolve(positional.shift()), sheets = !!options['--sheets'];
   if (sheets && (positional.length || options['--every'])) throw new Error('--sheets cannot be combined with times');
   const times = sheets ? [] : stillTimes(positional, options['--every']);
   const browser = await launchBrowser(project);
   try {
-    const { page, errors } = await openPage(browser, project, options['--page'] || process.env.PAGE || (sheets ? 'frames.html' : 'index.html'), !sheets);
+    const { page, errors } = await openPage(browser, project, options['--page'] || process.env.PAGE || (sheets ? 'frames.html' : 'index.html'),
+      { needsTimeline: !sheets, loadTimeout: loadTimeoutMilliseconds(options) });
     mkdirSync(output, { recursive: true });
     let count;
     if (sheets) {

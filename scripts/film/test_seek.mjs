@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { argumentsFor, stillTimes, renderRange, chromiumLaunchArgs } from './seek-browser.mjs';
-import { concatEntry, ffmpegThreads } from './render-seek.mjs';
+import { spawnSync } from 'node:child_process';
+import { argumentsFor, stillTimes, renderRange, chromiumLaunchArgs, loadTimeoutMilliseconds } from './seek-browser.mjs';
+import { concatEntry, ffmpegThreads, JPEG_TO_BT709 } from './render-seek.mjs';
+
+const ffmpegMissing = spawnSync('ffmpeg', ['-version']).status !== 0 && 'ffmpeg required';
 
 test('explicit project and finite still times', () => {
   const parsed = argumentsFor(['--project', "/tmp/project-'#", 'out', '0', '1'], ['--project']);
@@ -35,4 +38,19 @@ test('ffmpeg threads and browser renderer process cap', () => {
 
 test('concat escapes apostrophes and preserves hashes', () => {
   assert.equal(concatEntry("/tmp/clip-'#.mp4"), "file '/tmp/clip-'\\''#.mp4'\n");
+});
+
+test('load timeout accepts positive seconds only', () => {
+  assert.equal(loadTimeoutMilliseconds({}), 30000);
+  assert.equal(loadTimeoutMilliseconds({ '--load-timeout': '0.5' }), 500);
+  for (const seconds of ['0', '-1', 'soon', 'Infinity']) assert.throws(() => loadTimeoutMilliseconds({ '--load-timeout': seconds }), /--load-timeout/);
+});
+
+test('a pure red JPEG becomes BT.709 red', { skip: ffmpegMissing }, () => {
+  const jpeg = spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=64x64,format=rgb24', '-frames:v', '1',
+    '-pix_fmt', 'yuvj420p', '-c:v', 'mjpeg', '-q:v', '2', '-f', 'image2pipe', '-']).stdout;
+  const { stdout, stderr } = spawnSync('ffmpeg', ['-v', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-i', '-', '-vf', JPEG_TO_BT709, '-f', 'rawvideo', '-'], { input: jpeg });
+  assert.equal(stdout.length, 64 * 64 * 1.5, String(stderr));
+  const [y, u, v] = [stdout[0], stdout[64 * 64], stdout[64 * 64 * 1.25]];
+  assert.ok(y >= 61 && y <= 64 && u >= 101 && u <= 103 && v >= 238 && v <= 241, `Y ${y}, U ${u}, V ${v}`);
 });
