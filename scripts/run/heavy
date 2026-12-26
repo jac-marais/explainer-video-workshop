@@ -1,9 +1,78 @@
 #!/usr/bin/env python3
-"""Run a command at low priority under the shared ~/.cache/explainer-video-heavy.lock."""
+"""Run a command under one per-user lock, at low priority, on a share of the CPUs, with thread-pool caps.
+
+usage: scripts/run/heavy COMMAND [ARG ...]
+
+Lock: ~/.cache/heavy-compute.lock, or the path in HEAVY_COMPUTE_LOCK. Commands take turns holding it. A nested call
+whose HEAVY_COMPUTE_LOCK_HELD names the same lock runs at once and keeps its ancestor's limits.
+Priority: nice 15, and the idle I/O class (ionice -c 3) on Linux.
+CPUs, where the OS supports affinity: half of the available CPUs, at most 8, on hosts with 4 or more.
+HEAVY_CPU_AFFINITY (a list such as 0-3,8) or HEAVY_CPU_COUNT replaces that share; an invalid value stops the run.
+Threads: each variable in THREAD_DEFAULTS is 4 unless already set. FFMPEG_THREADS and BLENDER_THREADS take effect only
+where a command passes them on, as the Blender route in methods/renderer-traps.md does.
+"""
 import fcntl
 import os
 from pathlib import Path
+import re
+import shutil
+import subprocess
 import sys
+
+DEFAULT_NICE = 15
+THREAD_DEFAULTS = {
+    "OMP_NUM_THREADS": "4",
+    "OPENBLAS_NUM_THREADS": "4",
+    "MKL_NUM_THREADS": "4",
+    "NUMEXPR_NUM_THREADS": "4",
+    "VECLIB_MAXIMUM_THREADS": "4",
+    "RAYON_NUM_THREADS": "4",
+    "UV_THREADPOOL_SIZE": "4",
+    "FFMPEG_THREADS": "4",
+    "BLENDER_THREADS": "4",
+}
+
+
+def lock_path():
+    override = os.environ.get("HEAVY_COMPUTE_LOCK", "").strip()
+    return Path(override).expanduser() if override else Path.home() / ".cache" / "heavy-compute.lock"
+
+
+def parse_cpu_list(spec):
+    chosen = set()
+    for part in spec.split(","):
+        match = re.fullmatch(r"([0-9]+)(?:-([0-9]+))?", part.strip())
+        if not match or int(match[2] or match[1]) < int(match[1]):
+            raise ValueError(f"HEAVY_CPU_AFFINITY={spec} is not a CPU list such as 0-3,8")
+        chosen.update(range(int(match[1]), int(match[2] or match[1]) + 1))
+    return chosen
+
+
+def target_cpus(available):
+    available = sorted(available)
+    spec = os.environ.get("HEAVY_CPU_AFFINITY", "").strip()
+    if spec:
+        chosen = sorted(parse_cpu_list(spec) & set(available))
+        if not chosen:
+            raise ValueError(f"HEAVY_CPU_AFFINITY={spec} names none of the available CPUs {available}")
+        return chosen
+    count = os.environ.get("HEAVY_CPU_COUNT", "").strip()
+    if count:
+        if not re.fullmatch(r"[0-9]+", count) or int(count) < 1:
+            raise ValueError(f"HEAVY_CPU_COUNT={count} is not a positive integer")
+        return available[:int(count)]
+    return available[:min(8, len(available) // 2)] if len(available) >= 4 else available
+
+
+def lower_priority(cpus):
+    os.nice(DEFAULT_NICE)
+    if sys.platform.startswith("linux") and shutil.which("ionice"):
+        subprocess.run(["ionice", "-c", "3", "-p", str(os.getpid())], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    if cpus is not None:
+        os.sched_setaffinity(0, cpus)
+    for key, value in THREAD_DEFAULTS.items():
+        os.environ.setdefault(key, value)
 
 
 def execute(command):
@@ -19,11 +88,16 @@ def main():
     if command[:1] == ["--"]:
         command = command[1:]
     if not command or command == ["--help"]:
-        print("usage: scripts/run/heavy COMMAND [ARG ...]")
+        print(__doc__.strip())
         return 0 if command else 2
-    path = Path.home() / ".cache" / "explainer-video-heavy.lock"
-    if os.environ.get("EXPLAINER_VIDEO_HEAVY_LOCK") == str(path):
+    path = lock_path()
+    if os.environ.get("HEAVY_COMPUTE_LOCK_HELD") == str(path):
         return execute(command)
+    try:
+        cpus = target_cpus(os.sched_getaffinity(0)) if hasattr(os, "sched_setaffinity") else None
+    except ValueError as exc:
+        print(f"heavy: {exc}", file=sys.stderr)
+        return 2
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as lock:
         try:
@@ -31,10 +105,10 @@ def main():
         except BlockingIOError:
             print(f"heavy: waiting for {path}", file=sys.stderr, flush=True)
             fcntl.flock(lock, fcntl.LOCK_EX)
-        os.nice(10)
+        lower_priority(cpus)
         # The command inherits the lock so a crash releases it without a stale lock file.
         os.set_inheritable(lock.fileno(), True)
-        os.environ["EXPLAINER_VIDEO_HEAVY_LOCK"] = str(path)
+        os.environ["HEAVY_COMPUTE_LOCK_HELD"] = str(path)
         return execute(command)
 
 

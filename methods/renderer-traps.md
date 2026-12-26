@@ -22,6 +22,7 @@ Use these checks when the route is HyperFrames. They are route-specific acceptan
 - In 0.8.57, each external `<script src>` runs from `<head>`, in order, before the body exists, while inline scripts run in place. An external script must therefore not touch the page when it loads; `templates/composition/film.js` waits until the scene script calls `startFilm()`.
 - Persist Studio caption/timing changes into source files and refresh the preview before accepting them (S-HF-005).
 - Parallel GPU-accelerated WebGL render workers can exhaust GPU VRAM and silently lose their graphics context, writing blank frames while exiting 0. Cap concurrent GPU workers to card memory and inspect rendered frames.
+- Headless Chrome without a usable GPU renders WebGL in software (SwiftShader), which spreads across the host's CPU threads; beside another render it can saturate the host. Wrap captures as [`scripts/README.md`](../scripts/README.md#run) says, so `scripts/run/heavy` confines them to a share of the CPUs where the OS supports affinity.
 
 These local HyperFrames runs show that the route works in this environment; they do not validate the renderer in general.
 
@@ -37,6 +38,7 @@ These local HyperFrames runs show that the route works in this environment; they
 Use these checks when the route renders 3D plates in headless Blender and overlays a transparent 2D pass:
 
 - Verify the GPU backend on a short pilot before scaling. Headless EEVEE can silently fall back to CPU software rasterization (`llvmpipe`) with no error, making renders much slower.
+- Pass `-t "${BLENDER_THREADS:-4}"` to Blender and `-threads "${FFMPEG_THREADS:-4}"` to FFmpeg so they keep to the thread caps of `scripts/run/heavy`.
 - Render in chunked animation mode rather than per-frame launches so Blender reuses the graphics context while periodic restarts clear GPU driver memory leaks. Keep concurrent GPU workers within VRAM limits, render from frozen copies of scripts and `.blend` files so concurrent edits cannot drift mid-batch, and verify exact frame counts and valid PNG end markers (`IEND`) before assembly.
 - When splitting a shot into chunks, seek explicitly (`frame_set`) and discard one warmup frame at each chunk start so motion-blur velocity and temporal history buffers initialize cleanly.
 - Keep Blender's compositor on CPU (`render.compositor_device = "CPU"`); GPU compositing under memory pressure can silently drop or corrupt passes while exiting 0. Pair blank-frame checks with a frame-to-frame color/luminance jump check so partial corruption or dropped passes cannot slip through.

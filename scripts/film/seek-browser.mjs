@@ -1,4 +1,5 @@
-// Capture uses installed Chrome with its sandbox on and Playwright from the project or PLAYWRIGHT.
+// Capture uses installed Chrome with its sandbox on and at most two renderer processes, and Playwright from the
+// project or PLAYWRIGHT.
 // PAGE supplies the page when --page is absent; ordinary captures default to index.html.
 // Capture allows file and data requests, waits for fonts and image decoding, and rejects page errors.
 import { createRequire } from 'node:module';
@@ -29,7 +30,7 @@ export function argumentsFor(argv, optionNames) {
 }
 
 export function renderRange(options, duration) {
-  const fps = Number(options['--fps'] ?? 30), workers = Number(options['--workers'] ?? 4);
+  const fps = Number(options['--fps'] ?? 30), workers = Number(options['--workers'] ?? 2);
   const from = Number(options['--from'] ?? 0), to = Number(options['--to'] ?? duration);
   if (!Number.isFinite(duration) || duration <= 0) throw new Error('data-duration must be finite and positive');
   if (!Number.isInteger(workers) || workers < 1 || !Number.isFinite(fps) || fps <= 0
@@ -57,12 +58,16 @@ export function stillTimes(positional, every) {
   return times;
 }
 
+export function chromiumLaunchArgs() {
+  return ['--allow-file-access-from-files', '--renderer-process-limit=2'];
+}
+
 export async function launchBrowser(project) {
   const modulePath = process.env.PLAYWRIGHT || createRequire(join(project, 'package.json')).resolve('playwright');
   const playwright = await import(modulePath.startsWith('file:') ? modulePath : pathToFileURL(resolve(modulePath)).href);
   const { chromium } = playwright.chromium ? playwright : playwright.default;
   return chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true,
-    args: ['--allow-file-access-from-files'] });
+    args: chromiumLaunchArgs() });
 }
 
 export async function openPage(browser, project, pageName, needsTimeline = true) {
