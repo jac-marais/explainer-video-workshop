@@ -29,7 +29,7 @@ export function argumentsFor(argv, optionNames) {
 }
 
 export function renderRange(options, duration) {
-  const fps = Number(options['--fps'] ?? 30), workers = Number(options['--workers'] ?? 4);
+  const fps = Number(options['--fps'] ?? 30), workers = Number(options['--workers'] ?? 2);
   const from = Number(options['--from'] ?? 0), to = Number(options['--to'] ?? duration);
   if (!Number.isFinite(duration) || duration <= 0) throw new Error('data-duration must be finite and positive');
   if (!Number.isInteger(workers) || workers < 1 || !Number.isFinite(fps) || fps <= 0
@@ -57,12 +57,23 @@ export function stillTimes(positional, every) {
   return times;
 }
 
+export function ffmpegThreads(env = process.env) {
+  const raw = env.FFMPEG_THREADS;
+  if (raw === undefined || raw === '') return '4';
+  const count = Number(raw);
+  return Number.isInteger(count) && count > 0 ? String(count) : '4';
+}
+
+export function chromiumLaunchArgs() {
+  return ['--allow-file-access-from-files', '--renderer-process-limit=2'];
+}
+
 export async function launchBrowser(project) {
   const modulePath = process.env.PLAYWRIGHT || createRequire(join(project, 'package.json')).resolve('playwright');
   const playwright = await import(modulePath.startsWith('file:') ? modulePath : pathToFileURL(resolve(modulePath)).href);
   const { chromium } = playwright.chromium ? playwright : playwright.default;
   return chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true,
-    args: ['--allow-file-access-from-files'] });
+    args: chromiumLaunchArgs() });
 }
 
 export async function openPage(browser, project, pageName, needsTimeline = true) {

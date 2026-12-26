@@ -1,9 +1,93 @@
 #!/usr/bin/env python3
-"""Run a command at low priority under the shared ~/.cache/explainer-video-heavy.lock."""
+"""Serialize heavy commands under one per-user lock with low CPU/I/O priority, CPU affinity cap, and thread-pool limits."""
 import fcntl
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
+
+DEFAULT_NICE = 15
+THREAD_DEFAULTS = {
+    "OMP_NUM_THREADS": "4",
+    "OPENBLAS_NUM_THREADS": "4",
+    "MKL_NUM_THREADS": "4",
+    "NUMEXPR_NUM_THREADS": "4",
+    "VECLIB_MAXIMUM_THREADS": "4",
+    "RAYON_NUM_THREADS": "4",
+    "UV_THREADPOOL_SIZE": "4",
+    "FFMPEG_THREADS": "4",
+    "BLENDER_THREADS": "4",
+}
+
+
+def lock_path():
+    override = os.environ.get("HEAVY_COMPUTE_LOCK", "").strip()
+    return Path(override).expanduser() if override else Path.home() / ".cache" / "heavy-compute.lock"
+
+
+def parse_cpu_list(spec, available):
+    chosen = set()
+    for part in spec.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            lo_s, hi_s = part.split("-", 1)
+            lo, hi = int(lo_s), int(hi_s)
+            if lo > hi:
+                raise ValueError(f"invalid CPU range: {part}")
+            chosen.update(range(lo, hi + 1))
+        else:
+            chosen.add(int(part))
+    return sorted(chosen & set(available))
+
+
+def target_cpus(available):
+    avail = sorted(available)
+    if not avail:
+        return []
+    spec = os.environ.get("HEAVY_CPU_AFFINITY", "").strip()
+    if spec:
+        try:
+            chosen = parse_cpu_list(spec, avail)
+            if chosen:
+                return chosen
+        except ValueError:
+            pass
+    count_s = os.environ.get("HEAVY_CPU_COUNT", "").strip()
+    if count_s:
+        try:
+            count = int(count_s)
+            if count > 0:
+                return avail[: min(count, len(avail))]
+        except ValueError:
+            pass
+    if len(avail) >= 4:
+        return avail[: min(8, max(2, len(avail) // 2))]
+    return avail
+
+
+def apply_resource_limits():
+    os.nice(DEFAULT_NICE)
+    if sys.platform.startswith("linux") and shutil.which("ionice"):
+        subprocess.run(
+            ["ionice", "-c", "3", "-p", str(os.getpid())],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    if hasattr(os, "sched_getaffinity") and hasattr(os, "sched_setaffinity"):
+        try:
+            avail = os.sched_getaffinity(0)
+            chosen = target_cpus(avail)
+            if chosen and set(chosen) != avail:
+                os.sched_setaffinity(0, set(chosen))
+        except OSError:
+            pass
+    for key, value in THREAD_DEFAULTS.items():
+        os.environ.setdefault(key, value)
 
 
 def execute(command):
@@ -21,8 +105,12 @@ def main():
     if not command or command == ["--help"]:
         print("usage: scripts/run/heavy COMMAND [ARG ...]")
         return 0 if command else 2
-    path = Path.home() / ".cache" / "explainer-video-heavy.lock"
-    if os.environ.get("EXPLAINER_VIDEO_HEAVY_LOCK") == str(path):
+    path = lock_path()
+    path_str = str(path)
+    if (
+        os.environ.get("HEAVY_COMPUTE_LOCK_HELD") == path_str
+        or os.environ.get("EXPLAINER_VIDEO_HEAVY_LOCK") == path_str
+    ):
         return execute(command)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as lock:
@@ -31,10 +119,11 @@ def main():
         except BlockingIOError:
             print(f"heavy: waiting for {path}", file=sys.stderr, flush=True)
             fcntl.flock(lock, fcntl.LOCK_EX)
-        os.nice(10)
+        apply_resource_limits()
         # The command inherits the lock so a crash releases it without a stale lock file.
         os.set_inheritable(lock.fileno(), True)
-        os.environ["EXPLAINER_VIDEO_HEAVY_LOCK"] = str(path)
+        os.environ["HEAVY_COMPUTE_LOCK_HELD"] = path_str
+        os.environ["EXPLAINER_VIDEO_HEAVY_LOCK"] = path_str
         return execute(command)
 
 

@@ -2,11 +2,11 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { argumentsFor, renderRange, launchBrowser, openPage, pageDuration, seekPage, assertPageHealthy } from './seek-browser.mjs';
+import { argumentsFor, renderRange, ffmpegThreads, launchBrowser, openPage, pageDuration, seekPage, assertPageHealthy } from './seek-browser.mjs';
 
 const usage = `Render a silent MP4 by seeking the paused timeline frame by frame.
   node scripts/film/render-seek.mjs --project DIR OUT.mp4 [--from S] [--to S]
-      [--fps 30] [--workers 4] [--page index.html]
+      [--fps 30] [--workers 2] [--page index.html]
 --from defaults to 0 and --to to data-duration.
 OUT is never overwritten; encoded segments remain beside it in .seek-* for inspection.
 Use this fallback when HyperFrames' bundled browser cannot run on the host.
@@ -25,7 +25,7 @@ async function renderChunk(browser, project, pageName, temporary, worker, first,
     const segment = join(temporary, `seg${String(worker).padStart(2, '0')}.mp4`);
     encoder = spawn('ffmpeg', ['-nostdin', '-n', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-c:v', 'mjpeg', '-i', '-',
       '-vf', 'scale=in_range=pc:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv',
-      '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-color_range', 'tv', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
+      '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-threads', ffmpegThreads(), '-color_range', 'tv', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
       '-r', String(fps), segment], { stdio: ['pipe', 'inherit', 'inherit'] });
     completion = new Promise(resolve => {
       encoder.on('error', error => resolve(error));

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { argumentsFor, stillTimes, renderRange } from './seek-browser.mjs';
+import { argumentsFor, stillTimes, renderRange, ffmpegThreads, chromiumLaunchArgs } from './seek-browser.mjs';
 import { concatEntry } from './render-seek.mjs';
 
 test('explicit project and finite still times', () => {
@@ -19,11 +19,18 @@ test('explicit project and finite still times', () => {
 
 test('render bounds and worker guards', () => {
   assert.deepEqual(renderRange({ '--to': '2', '--workers': '2' }, 3), { fps: 30, workers: 2, first: 0, last: 60 });
-  assert.deepEqual(renderRange({ '--from': '1', '--fps': '24' }, 3), { fps: 24, workers: 4, first: 24, last: 72 });
+  assert.deepEqual(renderRange({ '--from': '1', '--fps': '24' }, 3), { fps: 24, workers: 2, first: 24, last: 72 });
   for (const options of [{ '--workers': '0' }, { '--workers': '1.5' }, { '--fps': '0' }, { '--fps': 'Infinity' },
     { '--from': '-1' }, { '--from': 'NaN' }, { '--from': '2', '--to': '2' }, { '--to': '4' }, { '--to': 'Infinity' }, { '--to': '0.001' }]) {
     assert.throws(() => renderRange(options, 3));
   }
+});
+
+test('ffmpeg threads and browser renderer process cap', () => {
+  assert.equal(ffmpegThreads({}), '4');
+  assert.equal(ffmpegThreads({ FFMPEG_THREADS: '2' }), '2');
+  assert.equal(ffmpegThreads({ FFMPEG_THREADS: '0' }), '4');
+  assert.ok(chromiumLaunchArgs().includes('--renderer-process-limit=2'));
 });
 
 test('concat escapes apostrophes and preserves hashes', () => {
