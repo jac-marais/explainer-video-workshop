@@ -90,8 +90,8 @@ export function browserSettings(options) {
 // renderer is null when the page needs no WebGL.
 export async function openFilm(project, pageName, { gpu, loadTimeout, needsTimeline = true, watchInputs }) {
   const engine = await chromium(project);
-  // Headless Chrome needs no display, and a Wayland display that does not answer would hang its graphics start-up for good.
-  const { WAYLAND_DISPLAY, ...env } = process.env;
+  // Headless Chrome needs no display, and one that does not answer would hang its graphics start-up for good.
+  const { DISPLAY, WAYLAND_DISPLAY, ...env } = process.env;
   const launch = (extraArguments = []) => engine.launch({ channel: 'chrome', headless: true, chromiumSandbox: true, env,
     args: [...chromiumLaunchArgs(), ...extraArguments] });
   const openOn = async (browser, renderer) => {

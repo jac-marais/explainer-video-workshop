@@ -126,13 +126,18 @@ test('a lost WebGL context stops the run', { skip }, t => {
   assert.match(result.stderr, /lost its WebGL context/);
 });
 
-test('a Wayland display that never answers does not hang the browser', { skip }, async t => {
-  const folder = project(t, { script: TIMELINE('') }), display = join(folder, 'wayland');
-  // This process is busy while the renderer runs, so nothing ever answers on the socket.
-  const server = createServer().listen(display);
-  await new Promise(resolve => server.once('listening', resolve));
-  t.after(() => server.close());
-  const output = join(folder, 'film.mp4');
-  const result = spawnSync('node', [RENDER, '--project', folder, '--fps', '10', output], { encoding: 'utf8', timeout: 60000, env: { ...process.env, WAYLAND_DISPLAY: display } });
-  assert.equal(result.status, 0, result.stderr);
-});
+for (const [variable, listen, value] of [
+  ['WAYLAND_DISPLAY', folder => join(folder, 'display'), server => server.address()],
+  ['DISPLAY', () => ({ host: '127.0.0.1', port: 0 }), server => `127.0.0.1:${server.address().port - 6000}`],
+]) {
+  test(`a ${variable} that never answers does not hang the browser`, { skip }, async t => {
+    const folder = project(t, { script: TIMELINE('') });
+    // This process is busy while the renderer runs, so nothing ever answers on the socket.
+    const server = createServer().listen(listen(folder));
+    await new Promise((resolve, reject) => server.once('listening', resolve).once('error', reject));
+    t.after(() => server.close());
+    const { DISPLAY, WAYLAND_DISPLAY, ...env } = process.env;
+    const result = spawnSync('node', [RENDER, '--project', folder, '--fps', '10', join(folder, 'film.mp4')], { encoding: 'utf8', timeout: 60000, env: { ...env, [variable]: value(server) } });
+    assert.equal(result.status, 0, result.stderr);
+  });
+}
