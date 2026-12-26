@@ -1,4 +1,5 @@
-// Capture uses installed Chrome with its sandbox on and Playwright from the project or PLAYWRIGHT.
+// Capture uses installed Chrome with its sandbox on and at most two renderer processes, and Playwright from the
+// project or PLAYWRIGHT.
 // PAGE supplies the page when --page is absent; ordinary captures default to index.html.
 // Capture allows file and data requests, waits for fonts and image decoding, and rejects page errors.
 import { createRequire } from 'node:module';
@@ -55,13 +56,6 @@ export function stillTimes(positional, every) {
   const times = positional.map(Number);
   if (!times.length || !times.every(time => Number.isFinite(time) && time >= 0)) throw new Error('give at least one finite nonnegative time in seconds');
   return times;
-}
-
-export function ffmpegThreads(env = process.env) {
-  const raw = env.FFMPEG_THREADS;
-  if (raw === undefined || raw === '') return '4';
-  const count = Number(raw);
-  return Number.isInteger(count) && count > 0 ? String(count) : '4';
 }
 
 export function chromiumLaunchArgs() {

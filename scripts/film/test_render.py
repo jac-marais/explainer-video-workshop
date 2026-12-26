@@ -83,14 +83,6 @@ class EncodedTruePeakTests(unittest.TestCase):
         self.assertEqual(render.narration_filter(), "aresample=48000,pan=stereo|c0=c0|c1=c0")
         self.assertTrue(render.narration_filter(1.0).endswith(",apad=whole_len=47104"))
 
-    def test_ffmpeg_threads_default_and_override(self):
-        with patch.dict(render.os.environ, {}, clear=True):
-            self.assertEqual(render.ffmpeg_threads(), "4")
-        with patch.dict(render.os.environ, {"FFMPEG_THREADS": "2"}, clear=True):
-            self.assertEqual(render.ffmpeg_threads(), "2")
-        with patch.dict(render.os.environ, {"FFMPEG_THREADS": "0"}, clear=True):
-            self.assertEqual(render.ffmpeg_threads(), "4")
-
 
 if __name__ == "__main__":
     unittest.main()

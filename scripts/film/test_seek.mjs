@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { argumentsFor, stillTimes, renderRange, ffmpegThreads, chromiumLaunchArgs } from './seek-browser.mjs';
-import { concatEntry } from './render-seek.mjs';
+import { argumentsFor, stillTimes, renderRange, chromiumLaunchArgs } from './seek-browser.mjs';
+import { concatEntry, ffmpegThreads } from './render-seek.mjs';
 
 test('explicit project and finite still times', () => {
   const parsed = argumentsFor(['--project', "/tmp/project-'#", 'out', '0', '1'], ['--project']);
@@ -29,7 +29,7 @@ test('render bounds and worker guards', () => {
 test('ffmpeg threads and browser renderer process cap', () => {
   assert.equal(ffmpegThreads({}), '4');
   assert.equal(ffmpegThreads({ FFMPEG_THREADS: '2' }), '2');
-  assert.equal(ffmpegThreads({ FFMPEG_THREADS: '0' }), '4');
+  for (const threads of ['0', '1.5', 'two']) assert.throws(() => ffmpegThreads({ FFMPEG_THREADS: threads }));
   assert.ok(chromiumLaunchArgs().includes('--renderer-process-limit=2'));
 });
 

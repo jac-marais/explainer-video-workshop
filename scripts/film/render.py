@@ -49,19 +49,12 @@ def narration_filter(video_seconds=None):
     return f + f",apad=whole_len={int(video_seconds * 48000) // 1024 * 1024}" if video_seconds is not None else f
 
 
-def ffmpeg_threads():
-    """Positive integer thread cap for ffmpeg from FFMPEG_THREADS (default 4)."""
-    raw = os.environ.get("FFMPEG_THREADS", "").strip()
-    return raw if raw.isdigit() and int(raw) > 0 else "4"
-
-
 def encoded_true_peak(wav):
     """True peak (dBTP) of a mono master after the AAC encoding that --narration applies."""
     with tempfile.TemporaryDirectory() as d:
         encoded = Path(d) / "encoded.m4a"
-        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-threads", ffmpeg_threads(), "-i", Path(wav).resolve(),
-                        "-af", narration_filter()] + aac_args() + [encoded],
-                       stdin=subprocess.DEVNULL, check=True, capture_output=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", Path(wav).resolve(), "-af", narration_filter()] + aac_args()
+                       + [encoded], stdin=subprocess.DEVNULL, check=True, capture_output=True)
         return loudness(encoded)[1]
 
 
@@ -148,7 +141,7 @@ def main():
                 raise SystemExit("the render fell back to screenshot capture, which blanks the bottom 87 px; see methods/renderer-traps.md")
 
         final = work / "final.mp4"
-        cmd = ["ffmpeg", "-v", "error", "-nostdin", "-threads", ffmpeg_threads(), "-i", raw]
+        cmd = ["ffmpeg", "-v", "error", "-nostdin", "-i", raw]
         if a.narration:
             vdur = float(stream(probe(raw), "video")["duration"])
             ndur = float(probe(a.narration)["format"]["duration"])
