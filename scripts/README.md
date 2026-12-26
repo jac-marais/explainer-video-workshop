@@ -27,11 +27,11 @@ Narration, cues, captions, film data and storyboards share [audio/text_tokens.py
 - Use `render.py` through [M5](../templates/production-prompt.md). Its source owns renderer fixes, browser selection, `--skip-render`, `--cache` and `encoded_true_peak()` for callers mixing a master.
 - Use [stills.mjs](film/stills.mjs) for layout and pose inspection, and [sheet.py](film/sheet.py) for pose comparisons. Their help owns capture modes, outputs and guards.
 - Use [audit_frames.mjs](film/audit_frames.mjs) through [M4](../templates/production-prompt.md) to find clipped, caption-band and overlapping text in hold frames before a render. Its help owns sampling and checks.
-- Use [render-seek.mjs](film/render-seek.mjs) directly or through `make_film.py --renderer seek` for the host-browser route. Its help owns capture ranges, repeated-frame skipping, encoder choice, retained segments and standalone audio post-processing. [Write a scene](../templates/composition/README.md#write-a-scene) covers timeline registration.
+- Use [render-seek.mjs](film/render-seek.mjs) directly or through `make_film.py --renderer seek` for the host-browser route. Its help owns capture ranges, repeated-frame skipping, encoder choice, the segment cache, retained segments and standalone audio post-processing. [Write a scene](../templates/composition/README.md#write-a-scene) covers timeline registration.
 - Use [composite.py](film/composite.py) to cut and dissolve rendered PNG plates under a transparent layer. Its help owns the spec format and checks.
 - Use `check_film.py` through [M5 and M6](../templates/production-prompt.md). [Step 8 of the prepare method](../methods/prepare-explainer-video.md#8-run-machine-checks-and-bounded-checkpoints) owns the motion and freeze gates.
 
-The JavaScript browser tools share [seek-browser.mjs](film/seek-browser.mjs), whose header owns browser setup, page selection, GPU choice, request restrictions, readiness and page errors. [encoder.mjs](film/encoder.mjs) owns the colour conversion and the H.264 settings.
+The JavaScript browser tools share [seek-browser.mjs](film/seek-browser.mjs), whose header owns browser setup, page selection, GPU choice, request restrictions, readiness and page errors. [encoder.mjs](film/encoder.mjs) owns the colour conversion and the H.264 settings. [segment-cache.mjs](film/segment-cache.mjs) owns what a cached segment depends on.
 
 ## run/
 
@@ -64,6 +64,8 @@ scripts/run/make_film.py --language fr --voice VOICE_NAME \
 `make_film.py --help` describes every option, including `--renderer hyperframes|seek` and render forwarding after a bare `--`.
 
 Choose `--from STEP` from the changed input. Start at `narrate` after a voice or narration edit, `captions` after caption settings change, `cues` after cue edits, `data` after strings or embedded data change, `render` after a picture-only edit, or `check` to inspect an existing exact MP4. Earlier artifacts must still match their inputs because the tool does not detect stale dependencies automatically. Follow [M5](../templates/production-prompt.md) for rerender outputs and failed-file inspection. The tool's source owns `--to STEP` and the render-only MP4 guard.
+
+With `--renderer seek`, a rerender redraws only the segments that an edit changes, because `make_film.py` keeps a cache beside `--out`. The render log counts the reused segments. Use `--draft` to look at an edit before the film check, `--no-cache` to draw everything again, and `render-seek.mjs --cache DIR --verify-cache N` to test the cache itself. Delete the cache folder after a system font changes, because the cache sees only the files that the page loads.
 
 To add music or effects, run through `--to data`, capture events with `stills.mjs` and mix them with `AUDIO/narration.wav` using `mix.py`; `mix.py --help` owns its gates, including `--music-mute` and the effects-under-voice margin. Resume with `--from render --mix MIX.wav`; render first checks that Whisper still hears the script through the mix (see [make_film.py](run/make_film.py) for the `--mix` restart guard and report path, and [narrate_film.py](audio/narrate_film.py) for `--mixed-audio`).
 

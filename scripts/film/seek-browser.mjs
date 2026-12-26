@@ -72,7 +72,8 @@ export function loadTimeoutMilliseconds(options) {
 }
 
 export function chromiumLaunchArgs() {
-  return ['--allow-file-access-from-files', '--renderer-process-limit=2'];
+  // With coloured text edges on, Chrome uses them or not depending on what it drew before, so equal pages would differ.
+  return ['--allow-file-access-from-files', '--renderer-process-limit=2', '--disable-lcd-text'];
 }
 
 async function chromium(project) {
@@ -85,15 +86,15 @@ export function browserSettings(options) {
   return { gpu: gpuMode(options), loadTimeout: loadTimeoutMilliseconds(options) };
 }
 
-// Opens the first page and settles which graphics backend the run uses. Returns { browser, renderer, page, context, errors };
+// Opens the first page and settles which graphics backend the run uses. Returns { browser, renderer, page, context, errors, inputs };
 // renderer is null when the page needs no WebGL.
-export async function openFilm(project, pageName, { gpu, loadTimeout, needsTimeline = true }) {
+export async function openFilm(project, pageName, { gpu, loadTimeout, needsTimeline = true, watchInputs }) {
   const engine = await chromium(project);
   const launch = (extraArguments = []) => engine.launch({ channel: 'chrome', headless: true, chromiumSandbox: true,
     args: [...chromiumLaunchArgs(), ...extraArguments] });
   const openOn = async (browser, renderer) => {
     try {
-      return { browser, renderer, ...await openPage(browser, project, pageName, { loadTimeout, needsTimeline }) };
+      return { browser, renderer, ...await openPage(browser, project, pageName, { loadTimeout, needsTimeline, watchInputs }) };
     } catch (error) {
       await browser.close();
       throw error;
@@ -114,7 +115,7 @@ export async function openFilm(project, pageName, { gpu, loadTimeout, needsTimel
     settled = true;
     reportWebgl('webgl');
   };
-  const softwarePage = openPage(browser, project, pageName, { loadTimeout, needsTimeline, onWebgl });
+  const softwarePage = openPage(browser, project, pageName, { loadTimeout, needsTimeline, watchInputs, onWebgl });
   softwarePage.catch(() => {});
   try {
     if (await Promise.race([webglRequested, softwarePage]) !== 'webgl') {
@@ -149,7 +150,7 @@ function watchForWebgl() {
   watch(HTMLCanvasElement.prototype, 'transferControlToOffscreen', () => true);
 }
 
-export async function openPage(browser, project, pageName, { needsTimeline = true, loadTimeout = 30000, onWebgl } = {}) {
+export async function openPage(browser, project, pageName, { needsTimeline = true, loadTimeout = 30000, onWebgl, watchInputs } = {}) {
   const pagePath = resolve(project, pageName);
   if (!existsSync(pagePath)) throw new Error(`page does not exist: ${pagePath}`);
   const context = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, serviceWorkers: 'block' });
@@ -160,6 +161,7 @@ export async function openPage(browser, project, pageName, { needsTimeline = tru
       await context.addInitScript(watchForWebgl);
     }
     await context.addInitScript(() => addEventListener('webglcontextlost', () => console.error('the page lost its WebGL context'), true));
+    const inputs = watchInputs && await watchInputs(context);
     const page = await context.newPage(), errors = [];
     page.on('pageerror', error => errors.push(String(error)));
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
@@ -182,7 +184,7 @@ export async function openPage(browser, project, pageName, { needsTimeline = tru
       await Promise.all([...document.images].map(image => image.decode().catch(() => {})));
     });
     assertPageHealthy(errors);
-    return { context, page, errors };
+    return { context, page, errors, inputs };
   } catch (error) {
     await context.close();
     throw error;
@@ -205,6 +207,18 @@ export async function seekPage(page, time) {
 export async function seekAndSign(page, time) {
   await seekPage(page, time);
   return page.evaluate(() => window.__frameSignature());
+}
+
+// Signs every frame in one call to the page, without drawing any.
+export async function signFrames(page, first, last, fps) {
+  return page.evaluate(async ({ first, last, fps }) => {
+    const root = document.querySelector('[data-composition-id]'), timeline = window.__timelines[root?.dataset.compositionId || 'film'], signatures = [];
+    for (let frame = first; frame < last; frame++) {
+      timeline.seek(frame / fps, false);
+      signatures.push(await window.__frameSignature());
+    }
+    return signatures;
+  }, { first, last, fps });
 }
 
 export async function installSignature(page) {

@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { argumentsFor, stillTimes, renderRange, chromiumLaunchArgs, loadTimeoutMilliseconds } from './seek-browser.mjs';
 import { concatList, frameRanges } from './render-seek.mjs';
 import { chooseEncoder, encoderSettings, ffmpegThreads, JPEG_TO_BT709, PNG_TO_BT709 } from './encoder.mjs';
+import { SegmentCache, sceneRanges, worstBlockDifference } from './segment-cache.mjs';
 import { gpuArguments, gpuMode, isHardware, launchOnGpu } from './browser-gpu.mjs';
 
 const ffmpegMissing = spawnSync('ffmpeg', ['-version']).status !== 0 && 'ffmpeg required';
@@ -35,7 +39,7 @@ test('ffmpeg threads and browser renderer process cap', () => {
   assert.equal(ffmpegThreads({}), '4');
   assert.equal(ffmpegThreads({ FFMPEG_THREADS: '2' }), '2');
   for (const threads of ['0', '1.5', 'two']) assert.throws(() => ffmpegThreads({ FFMPEG_THREADS: threads }));
-  assert.ok(chromiumLaunchArgs().includes('--renderer-process-limit=2'));
+  for (const argument of ['--renderer-process-limit=2', '--disable-lcd-text']) assert.ok(chromiumLaunchArgs().includes(argument));
 });
 
 test('segment list escapes apostrophes and keeps every join on its frame', () => {
@@ -107,4 +111,56 @@ test('pure red captures become BT.709 red', { skip: ffmpegMissing }, () => {
     const [y, u, v] = [stdout[0], stdout[64 * 64], stdout[64 * 64 * 1.25]];
     assert.ok(y >= 61 && y <= 64 && u >= 101 && u <= 103 && v >= 238 && v <= 241, `${codec}: Y ${y}, U ${u}, V ${v}`);
   }
+});
+
+test('segments restart at each scene and hold at most 96 frames', () => {
+  assert.deepEqual(sceneRanges(0, 250, [100, 0, 100]), [{ first: 0, last: 96 }, { first: 96, last: 100 }, { first: 100, last: 196 }, { first: 196, last: 250 }]);
+  assert.deepEqual(sceneRanges(50, 200, []), [{ first: 50, last: 146 }, { first: 146, last: 200 }], 'a page without captions gets a fixed grid');
+  assert.deepEqual(sceneRanges(50, 90, [0, 50, 90, 400]), [{ first: 50, last: 90 }]);
+});
+
+test('a small stale spot counts and a missing frame is refused', { skip: ffmpegMissing }, t => {
+  const folder = cacheFolder(t);
+  const clip = (name, spot, frames) => {
+    const path = join(folder, name);
+    spawnSync('ffmpeg', ['-v', 'error', '-nostdin', '-f', 'lavfi', '-i', `testsrc2=s=640x360:r=10,format=yuv420p,drawbox=x=320:y=160:w=16:h=16:c=${spot}:t=fill`, '-frames:v', frames, '-crf', '18', path]);
+    return path;
+  };
+  const cached = clip('cached.mp4', 'gray', 5);
+  assert.ok(worstBlockDifference(cached, clip('same.mp4', 'gray', 5), 5) <= 1);
+  assert.ok(worstBlockDifference(cached, clip('spot.mp4', 'white', 5), 5) > 50);
+  assert.throws(() => worstBlockDifference(cached, clip('short.mp4', 'gray', 4), 5), /do not both hold 5 readable frames/);
+  assert.throws(() => worstBlockDifference(cached, join(folder, 'missing.mp4'), 5), /do not both hold/);
+});
+
+function cacheFolder(t) {
+  const folder = mkdtempSync(join(tmpdir(), 'segment-cache-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  return folder;
+}
+
+test('another browser, GPU, encoder, frame rate or capture format misses the cache', { skip: ffmpegMissing }, async t => {
+  const folder = cacheFolder(t), cache = new SegmentCache(join(folder, 'cache')), pageFile = join(folder, 'index.html');
+  writeFileSync(pageFile, '<p>An invented page</p>');
+  const page = { evaluate: async callback => String(callback).includes('scene_id') ? [] : null };
+  const run = { page, inputs: new Set([pageFile]), browser: { version: () => '1.0' }, renderer: null, format: 'png', settings: encoderSettings('libx264', '4'), project: folder, first: 0, last: 10, fps: 30, trustSignatures: false };
+  const path = async change => (await cache.plan({ ...run, ...change }))[0].cachePath, original = await path({});
+  assert.equal(await path({}), original);
+  const changes = { browser: { version: () => '1.1' }, renderer: 'Invented GPU', settings: encoderSettings('libx264', '2'), fps: 25, format: 'jpeg', last: 11 };
+  for (const [name, value] of Object.entries(changes)) assert.notEqual(await path({ [name]: value }), original, name);
+});
+
+test('pruning deletes the segments unused longest and never one the film uses', t => {
+  const cache = new SegmentCache(cacheFolder(t));
+  const paths = ['a', 'b', 'c', 'd'].map((name, age) => {
+    const path = join(cache.folder, `segment-${name}.mp4`);
+    writeFileSync(path, Buffer.alloc(100));
+    utimesSync(path, 1000 + age, 1000 + age);
+    return path;
+  });
+  writeFileSync(join(cache.folder, 'narration-x.m4a'), Buffer.alloc(900));
+  cache.prune([paths[0]], 200);
+  assert.deepEqual(paths.map(path => existsSync(path)), [true, false, false, true]);
+  cache.prune([paths[0], paths[3]], 1);
+  assert.equal(readdirSync(cache.folder).length, 3);
 });

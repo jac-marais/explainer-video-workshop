@@ -44,6 +44,8 @@ test('a film without sound is captured once per different picture', { skip }, t 
     ['a hidden sibling that a selector reads', { head: '<style>#flag.on ~ #box { background: #33c !important }</style>',
       body: `<i id="flag" style="position:absolute;opacity:0"></i>${box}`, script: TIMELINE('flag.className = frame % 2 ? "on" : "";') }, 10],
     ['a canvas', { body: '<canvas id="view" width="80" height="80"></canvas>', script: TIMELINE('view.getContext("2d").fillRect(0, 0, frame, 9);') }, 10],
+    ['a rule that a script rewrites', { body: '<div id="box" style="width:80px;height:80px"></div>', script: `const sheet = new CSSStyleSheet(); document.adoptedStyleSheets = [sheet];
+      ${TIMELINE('sheet.replaceSync(`#box { background: rgb(${frame * 20}, 0, 0) }`);')}` }, 10],
     ['a shadow root', { body: '<div id="host"></div>', script: `host.attachShadow({ mode: "open" }).innerHTML = "<b>0</b>"; ${TIMELINE('host.shadowRoot.querySelector("b").textContent = frame;')}` }, 10],
     ['a running CSS animation', { head: '<style>@keyframes slide { to { margin-left: 400px } } #box { animation: slide 9s linear infinite }</style>', body: box, script: TIMELINE('') }, 10],
   ];
@@ -64,15 +66,22 @@ function pixels(path) {
 }
 
 test('a picture that changes behind equal markup stops the run', { skip }, t => {
-  // Canvas pixels painted as a CSS background appear nowhere in the markup.
-  const folder = project(t, { body: '<div style="width:90px;height:90px;background:paint(example)"></div><div id="box" style="width:90px;height:90px"></div>',
-    script: `const sheet = new CSSStyleSheet(); document.adoptedStyleSheets = [sheet];
-      ${TIMELINE('sheet.replaceSync(`#box { background: rgb(${frame * 20}, 0, 0) }`);')}` });
+  // A script's text highlight appears nowhere in the markup or the styles.
+  const folder = project(t, { head: '<style>::highlight(mark) { background: #c33 }</style>', body: '<p id="line">A seed rests in the soil.</p>',
+    script: TIMELINE('const range = new Range(); range.setStart(line.firstChild, 0); range.setEnd(line.firstChild, frame + 1); CSS.highlights.set("mark", new Highlight(range));') });
   const result = render(folder, 'film.mp4', '--workers', '1');
   assert.equal(result.status, 1);
   assert.match(result.stderr, /same markup .* --capture-every-frame/);
   assert.ok(readdirSync(folder).some(name => name.startsWith('.seek-')), 'a failed run keeps its segments');
   assert.equal(render(folder, 'every.mp4', '--workers', '1', '--capture-every-frame').status, 0);
+});
+
+test('text has no coloured edges', { skip }, t => {
+  const folder = project(t, { body: '<p style="font: 40px sans-serif">A seed rests in the soil.</p>', script: TIMELINE('') }), result = render(folder, 'film.mp4', '--to', '0.1');
+  assert.equal(result.status, 0, result.stderr);
+  const chroma = spawnSync('ffmpeg', ['-v', 'error', '-i', result.output, '-frames:v', '1', '-vf', 'extractplanes=u+v[u][v];[u][v]vstack', '-f', 'rawvideo', '-']).stdout;
+  assert.equal(chroma.length, 1920 * 1080 / 2);
+  assert.ok(chroma.every(value => Math.abs(value - 128) <= 2));
 });
 
 test('workers join on the right frame and must agree on the duration', { skip }, t => {

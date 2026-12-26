@@ -403,6 +403,35 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(seek[seek.index(name) + 1], value)
         self.assert_parser_error(self.argv + ["--gpu", "on"], "--gpu needs --renderer seek")
 
+    def test_the_seek_steps_share_a_cache_beside_the_film_unless_told_otherwise(self):
+        seek, mine = ["--renderer", "seek", "--from", "render"], self.root / "mine"
+        for extra, expected in (([], self.root / ".film-cache"), (["--cache", str(mine)], mine), (["--no-cache"], None)):
+            with self.subTest(extra=extra):
+                calls = [[str(item) for item in call.args[0]] for call in self.invoke([*seek, *extra], self.write_segments)]
+                self.assertEqual([call[call.index("--cache") + 1] if "--cache" in call else None for call in calls], [expected and str(expected)] * 3)
+        self.assertFalse(any("--cache" in call.args[0] for call in self.invoke(["--from", "render"])))
+        self.assert_parser_error(self.argv + ["--cache", str(mine)], "--cache needs --renderer seek")
+        self.assert_parser_error(self.argv + ["--renderer", "seek", "--cache", str(mine), "--no-cache"], "choose --cache or --no-cache")
+
+    def test_a_draft_skips_the_check_and_cannot_pass_for_the_film(self):
+        seek, draft, finished = ["--renderer", "seek", "--from", "render"], self.root / "film.draft.mp4", self.root / "film.mp4"
+        draft.write_bytes(b"an older draft")
+        finished.write_bytes(b"the finished film")
+        calls = [[str(item) for item in call.args[0]] for call in self.invoke([*seek, "--draft"], self.write_segments)]
+        self.assertEqual([Path(call[1]).name for call in calls], ["render-seek.mjs", "render.py"])
+        self.assertEqual(calls[1][calls[1].index("--out") + 1], str(draft))
+        self.assertFalse(draft.exists(), "render.py writes only new files, so the older draft goes first")
+        self.assertEqual(finished.read_bytes(), b"the finished film")
+        finished.unlink()
+        names = [Path(str(call.args[0][1])).name for call in self.invoke(seek, self.write_segments)]
+        self.assertEqual(names[-1], "check_film.py", "a run without --draft always checks")
+        for extra, message in ((["--renderer", "seek", "--from", "check", "--draft"], "--draft needs the render step"),
+                               (["--renderer", "seek", "--to", "data", "--draft"], "--draft needs the render step"),
+                               (["--draft"], "--draft needs --renderer seek"),
+                               (["--renderer", "seek", "--from", "check", "--out", str(draft)], "must not end in .draft.mp4")):
+            with self.subTest(extra=extra):
+                self.assert_parser_error(self.argv + extra, message)
+
     def test_a_picture_restart_checks_the_script_without_splitting_sentences(self):
         for step, splits in (("render", 0), ("check", 0), ("data", 1), ("narrate", 1)):
             with self.subTest(step=step):

@@ -21,7 +21,8 @@ export function installFrameSignature() {
       return '';
     }
   };
-  const styles = [...document.styleSheets, ...document.adoptedStyleSheets].map(sheetText).join('\n');
+  const styleRules = () => [...document.styleSheets, ...document.adoptedStyleSheets].map(sheetText).join('\n');
+  const styles = styleRules();
   // These selectors let a hidden element change how a visible one looks.
   const hiddenElementsMatter = !stylesReadable || selectors.some(selector => /[+~]|:has\(|:(nth|first|last|only)-|:empty/.test(selector));
   const durationMatters = !stylesReadable || styles.includes('data-duration');
@@ -66,12 +67,11 @@ export function installFrameSignature() {
   const digest = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))]
     .map(byte => byte.toString(16).padStart(2, '0')).join('');
 
-  window.__stylesDigest = digest(styles);
   window.__frameSignature = async () => {
     if (document.getAnimations().length) return null;
     try {
       const sheets = [...document.querySelectorAll('style, link')].map(element => element.outerHTML + element.disabled).join('');
-      return await digest(sheets + openingTag(document.documentElement) + paintedMarkup(document.body));
+      return await digest(sheets + styleRules() + openingTag(document.documentElement) + paintedMarkup(document.body));
     } catch (error) {
       if (error.name === 'OpaqueContentError') return null;
       throw error;

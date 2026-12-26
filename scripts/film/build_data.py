@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write a composition's data.js from a script's cues and captions, so the picture reads every time from the voice.
 
-  build_data.py --script SCRIPT.md --project DIR --audio AUDIO_DIR [--tail S] [options]
+  build_data.py --script SCRIPT.md --project DIR --audio AUDIO_DIR [--tail S] [--fps N] [options]
   build_data.py --script SCRIPT.md --project DIR --estimate --language CODE [--wpm 150] [--scenes N] [options]
 
   options: [--strings STRINGS.json] [--key-script KEY_SCRIPT.md] [--embed NAME=FILE.json ...]
@@ -18,10 +18,12 @@ duration is the narration length plus --tail. --strings adds the on-screen text 
 every quoted cue by the quoted cue at the same position in the same scene of another script, so a translated film keeps the cue
 names its code uses; the run exits 1 when a scene's quoted cue counts differ. scripts/README.md says when make_film.py and storyboard.py check sentence counts.
 Sentence cue names stay unchanged in both modes without --key-script; measured starts come from timing.json. --embed adds a JSON file under NAME.
+--fps moves each scene's cues and captions together by up to half a frame, so that its first sentence starts on a whole frame.
+A scene that later moves by whole frames then draws the same pictures, which render-seek.mjs --cache can reuse. Embedded files keep their times.
 caption_onsets holds the first caption start for each sentence with caption metadata; missing entries have no inferred fallback.
 The run exits 1 on a cue with no time.
 """
-import argparse, json, re, sys
+import argparse, json, math, re, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "audio"))
@@ -110,6 +112,25 @@ def cue_keys(script, key_script):
     return out
 
 
+def snap_scenes(cues, captions, sentences, fps):
+    """Move each scene's times together so that its first sentence starts on a whole frame."""
+    starts = {}
+    for sentence in sentences:
+        starts[sentence["scene_id"]] = min(starts.get(sentence["scene_id"], sentence["start"]), sentence["start"])
+    shifts = {scene: round(start * fps) / fps - start for scene, start in starts.items()}
+
+    def moved(row, scene, keys):
+        return {**row, **{key: max(0, row[key] + shifts.get(scene, 0)) for key in keys if row.get(key) is not None}}
+
+    cues = [moved(cue, cue["scene"], ("start", "end")) for cue in cues]
+    captions = [moved(caption, caption.get("scene_id"), ("start", "end")) for caption in captions]
+    for caption, following in zip(captions, captions[1:]):
+        # Neighbouring scenes can move towards each other.
+        if caption["start"] < following["start"] < caption["end"]:
+            caption["end"] = following["start"]
+    return cues, captions
+
+
 def caption_onsets(captions):
     """Keep the earliest caption start for every sentence with explicit metadata."""
     onsets = {}
@@ -131,11 +152,14 @@ def main():
     ap.add_argument("--wpm", type=float, default=150)
     ap.add_argument("--scenes", type=int, help="with --estimate, stop after scene N")
     ap.add_argument("--tail", type=float, default=0, help="seconds of picture after the narration ends")
+    ap.add_argument("--fps", type=float, help="with --audio, start each scene on a whole frame at this rate")
     ap.add_argument("--strings", type=Path, help="on-screen text for this language")
     ap.add_argument("--key-script", type=Path, help="script whose cue quotes name the cues")
     ap.add_argument("--embed", action="append", default=[], metavar="NAME=FILE.json", help="add a JSON file under NAME")
     a = ap.parse_args()
 
+    if a.fps is not None and (a.estimate or not math.isfinite(a.fps) or a.fps <= 0):
+        ap.error("--fps needs --audio and a finite positive number")
     if a.estimate:
         if not a.language:
             ap.error("--estimate needs --language")
@@ -156,6 +180,8 @@ def main():
     missing = [c["cue"] for c in cues if c.get("start") is None]
     if missing:
         sys.exit(f"cues with no time: {missing}")
+    if a.fps is not None:
+        cues, captions = snap_scenes(cues, captions, timing.get("sentences", []), a.fps)
     keyed = cue_keys(a.script, a.key_script) if a.key_script else {}
     data = {"source": source, "duration": round(duration + a.tail, 3),
             "cues": {f'{c["scene"]}|{keyed.get((c["scene"], c["cue"]), c["cue"])}': c["start"] for c in cues},
