@@ -110,18 +110,20 @@ export async function openFilm(project, pageName, { gpu, loadTimeout, needsTimel
   const browser = await launch();
   if (gpu === 'off') return openOn(browser, null);
 
-  let settled = false, reportWebgl;
+  let loadedWithoutWebgl = false, warned = false, reportWebgl;
   const webglRequested = new Promise(resolve => { reportWebgl = resolve; });
   const onWebgl = () => {
-    if (settled) console.error('WARNING: the page started WebGL after loading, so it draws in software; rerun with --gpu on');
-    settled = true;
+    if (loadedWithoutWebgl && !warned) {
+      warned = true;
+      console.error('WARNING: the page started WebGL after loading, so it draws in software; rerun with --gpu on');
+    }
     reportWebgl('webgl');
   };
   const softwarePage = openPage(browser, project, pageName, { loadTimeout, needsTimeline, watchInputs, onWebgl });
   softwarePage.catch(() => {});
   try {
     if (await Promise.race([webglRequested, softwarePage]) !== 'webgl') {
-      settled = true;
+      loadedWithoutWebgl = true;
       return { browser, renderer: null, ...await softwarePage };
     }
     const current = await webglRenderer(browser).catch(() => null);

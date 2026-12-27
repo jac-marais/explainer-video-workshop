@@ -6,11 +6,22 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 
-from check_film import caption_checks, caption_plan, file_hash, measure_sound, silence_edges
+from check_film import caption_checks, caption_plan, file_hash, measure_sound, silence_edges, store
 
 CHECK = Path(__file__).resolve().parent / "check_film.py"
+
+
+class StoreTests(unittest.TestCase):
+    def test_two_writers_with_one_process_id_can_store_the_same_file_at_once(self):
+        with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(4) as pool:
+            path, content = Path(folder) / "sound.json", b"an invented measurement" * 100000
+            for written in [pool.submit(store, path, content) for _ in range(100)]:
+                written.result()
+            self.assertEqual([file.name for file in Path(folder).iterdir()], ["sound.json"])
+            self.assertEqual(path.read_bytes(), content)
 
 
 class CaptionCheckTests(unittest.TestCase):

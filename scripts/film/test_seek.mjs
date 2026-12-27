@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { argumentsFor, stillTimes, renderRange, chromiumLaunchArgs, loadTimeoutMilliseconds } from './seek-browser.mjs';
 import { concatList, frameRanges } from './render-seek.mjs';
 import { chooseEncoder, encoderSettings, ffmpegThreads, JPEG_TO_BT709, PNG_TO_BT709 } from './encoder.mjs';
@@ -138,6 +139,22 @@ function cacheFolder(t) {
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   return folder;
 }
+
+test('two writers with one process ID can store the same segment at once', async t => {
+  const folder = cacheFolder(t), drawn = join(folder, 'drawn.mp4'), cachePath = join(folder, 'cache', 'segment-same.mp4');
+  writeFileSync(drawn, Buffer.alloc(2e6, 'an invented segment'));
+  // Threads share a process ID, as processes in two containers can.
+  const writer = first => new Promise((resolve, reject) => new Worker(`
+    const { workerData } = require('node:worker_threads');
+    import(workerData.module).then(({ SegmentCache }) => {
+      const cache = new SegmentCache(workerData.folder);
+      for (let round = 0; round < 30; round++) cache.store(workerData.segment, workerData.drawn);
+    });`, { eval: true, workerData: { module: new URL('./segment-cache.mjs', import.meta.url).href, folder: join(folder, 'cache'), segment: { first, cachePath }, drawn } })
+    .on('error', reject).on('exit', resolve));
+  await Promise.all([0, 0, 96, 96].map(writer));
+  assert.deepEqual(readdirSync(join(folder, 'cache')), ['segment-same.mp4']);
+  assert.ok(readFileSync(cachePath).equals(readFileSync(drawn)));
+});
 
 test('another browser, GPU, encoder, frame rate or capture format misses the cache', { skip: ffmpegMissing }, async t => {
   const folder = cacheFolder(t), cache = new SegmentCache(join(folder, 'cache')), pageFile = join(folder, 'index.html');

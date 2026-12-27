@@ -119,6 +119,16 @@ test('WebGL pages report their renderer, and --gpu on refuses software', { skip 
   assert.match(render(plain, 'film.mp4').stdout, /WebGL not used/);
 });
 
+test('only WebGL that starts after loading gets the late warning, once', { skip }, t => {
+  const startTwice = "for (let i = 0; i < 2; i++) document.createElement('canvas').getContext('webgl2');";
+  const during = render(project(t, { script: startTwice + TIMELINE('') }), 'film.mp4', '--workers', '1');
+  assert.equal(during.status, 0, during.stderr);
+  assert.doesNotMatch(during.stderr, /started WebGL after loading/);
+  const after = render(project(t, { script: TIMELINE(`if (frame === 3) { ${startTwice} }`) }), 'film.mp4', '--workers', '1');
+  assert.equal(after.status, 0, after.stderr);
+  assert.equal(after.stderr.match(/started WebGL after loading/g)?.length, 1, after.stderr);
+});
+
 test('a lost WebGL context stops the run', { skip }, t => {
   const folder = project(t, { body: '<canvas id="view" width="64" height="64"></canvas>', script: `const gl = view.getContext('webgl2');
     ${TIMELINE("if (frame === 3) gl.getExtension('WEBGL_lose_context').loseContext();")}` });

@@ -27,7 +27,7 @@ master's loudness and silences under the master's content hash; nothing about th
 Tags cannot show which matrix the pixels were encoded with; check a known brand colour for that.
 Needs ffmpeg/ffprobe and the standard library; --sheet also needs Pillow, and NumPy speeds up the pixel comparisons.
 """
-import argparse, hashlib, json, math, mmap, os, re, subprocess, sys, tempfile
+import argparse, hashlib, json, math, mmap, os, re, subprocess, sys, tempfile, uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -99,7 +99,7 @@ def file_hash(path):
 def store(path, content):
     """Write a cache file so that a reader sees all of it or none."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
     temporary.write_bytes(content)
     os.replace(temporary, path)
 

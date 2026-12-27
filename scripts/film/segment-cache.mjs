@@ -2,7 +2,7 @@
 // A segment whose every frame has a DOM signature is keyed by those signatures. Any other segment, such as a WebGL one, is keyed by its
 // frame numbers and every file the page loaded, with one exception: editing a caption redraws only the segments that show it, if the
 // page read each caption's text once, while loading, into a box of its own. A segment that breaks an assumption is drawn but not kept.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { extname, join, relative, resolve } from 'node:path';
@@ -131,7 +131,7 @@ export class SegmentCache {
 
   // Only a whole file ever gets the segment's name, whatever stops the run.
   store(segment, path) {
-    const temporary = `${segment.cachePath}.${process.pid}.tmp`;
+    const temporary = `${segment.cachePath}.${randomUUID()}.tmp`;
     copyFileSync(path, temporary);
     const file = openSync(temporary, 'r+');
     fsyncSync(file);
