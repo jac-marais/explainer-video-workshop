@@ -106,6 +106,7 @@ test('WebGL pages report their renderer, and --gpu on refuses software', { skip 
   const folder = project(t, page), off = render(folder, 'off.mp4', '--gpu', 'off');
   assert.equal(off.status, 0, off.stderr);
   assert.doesNotMatch(off.stderr, /WARNING/);
+  assert.match(off.stdout, /WebGL in software only/);
   const auto = render(folder, 'auto.mp4');
   assert.equal(auto.status, 0, auto.stderr);
   const renderer = auto.stdout.match(/WebGL (.*), encoder/)[1], on = render(folder, 'on.mp4', '--gpu', 'on');

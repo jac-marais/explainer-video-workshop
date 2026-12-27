@@ -184,7 +184,7 @@ async function main() {
         + (unkept ? `, ${unkept} segments not kept because the page changed while it was drawn` : '') + (verified.size ? `, ${verified.size} verified` : ''));
     }
     const captured = sources.reduce((sum, { captured }) => sum + captured, 0);
-    console.log(`${output}: ${last - first} frames at ${fps} fps, ${captured} captured as ${source.format}, WebGL ${film.renderer ?? 'not used'}, `
+    console.log(`${output}: ${last - first} frames at ${fps} fps, ${captured} captured as ${source.format}, WebGL ${film.renderer ?? (pageOptions.gpu === 'off' ? 'in software only' : 'not used')}, `
       + `encoder ${settings.name}, ${((Date.now() - started) / 1000).toFixed(1)} s`);
   } finally {
     await film.browser.close();
