@@ -27,7 +27,7 @@ local/asset-library/
 ```
 
 - Read `INDEX.json` before you model, generate or download a reusable asset.
-- When a run makes something reusable, copy it into its folder, put a picture in `previews/`, and add it to `INDEX.json` with its source, licence and SHA-256. Hold `flock .index.lock` while you edit the index, because other runs may be writing too.
+- When a run makes something reusable, copy it into its folder, put a picture in `previews/`, and add its entry to `INDEX.json`. Hold `flock .index.lock` while you edit the index, because other runs may be writing too.
 - Never commit a binary or a private asset.
 
 ## Sources

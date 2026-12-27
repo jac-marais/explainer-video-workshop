@@ -31,7 +31,7 @@ These local HyperFrames runs show that the route works in this environment; they
 These rules hold for every route that draws a WebGL scene frame by frame:
 
 - Give a card over a WebGL canvas a denser background instead of `backdrop-filter`. The blur makes the browser composite the whole page again on every frame that shows it.
-- Draw each shadow map once per frame. With several render passes in three.js, set `renderer.shadowMap.autoUpdate = false` and set `needsUpdate` before the first pass only.
+- Draw each shadow map once per frame. With several render passes in three.js, set `renderer.shadowMap.autoUpdate = false` and `renderer.shadowMap.needsUpdate = true` before the first pass only.
 - Load baked textures instead of painting them in JavaScript at page load, because every worker and every restart pays for the painting again.
 
 ## Live-app capture traps
