@@ -2,12 +2,19 @@
 // project or PLAYWRIGHT.
 // PAGE supplies the page when --page is absent; ordinary captures default to index.html.
 // Capture allows file and data requests, waits for fonts and image decoding, and rejects page errors.
+// --load-timeout SECONDS (default 30) limits each wait for the page to load and for its timeline to register.
+// --gpu auto (the default) looks for a GPU when the page first asks for WebGL and warns if WebGL stays in software.
+// --gpu on needs a GPU and exits 1 without one; --gpu off never asks.
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { gpuMode, isHardware, launchOnGpu, webglRenderer } from './browser-gpu.mjs';
+import { installFrameSignature } from './page-signature.mjs';
 
-export function argumentsFor(argv, optionNames) {
+export const BROWSER_OPTIONS = ['--project', '--page', '--load-timeout', '--gpu'];
+
+export function argumentsFor(argv, optionNames, flags = []) {
   const options = {}, positional = [];
   for (let index = 0; index < argv.length; index++) {
     const argument = argv[index];
@@ -16,7 +23,7 @@ export function argumentsFor(argv, optionNames) {
       continue;
     }
     if (!optionNames.includes(argument) || argument in options) throw new Error(`unexpected option ${argument}`);
-    if (argument === '--sheets') options[argument] = true;
+    if (flags.includes(argument)) options[argument] = true;
     else {
       const count = argument === '--every' ? 3 : 1;
       const values = argv.slice(index + 1, index + 1 + count);
@@ -58,41 +65,130 @@ export function stillTimes(positional, every) {
   return times;
 }
 
-export function chromiumLaunchArgs() {
-  return ['--allow-file-access-from-files', '--renderer-process-limit=2'];
+export function loadTimeoutMilliseconds(options) {
+  const seconds = Number(options['--load-timeout'] ?? 30);
+  if (!Number.isFinite(seconds) || seconds <= 0) throw new Error('--load-timeout needs a positive number of seconds');
+  return seconds * 1000;
 }
 
-export async function launchBrowser(project) {
+export function chromiumLaunchArgs() {
+  // With coloured text edges on, Chrome uses them or not depending on what it drew before, so equal pages would differ.
+  return ['--allow-file-access-from-files', '--renderer-process-limit=2', '--disable-lcd-text'];
+}
+
+async function chromium(project) {
   const modulePath = process.env.PLAYWRIGHT || createRequire(join(project, 'package.json')).resolve('playwright');
   const playwright = await import(modulePath.startsWith('file:') ? modulePath : pathToFileURL(resolve(modulePath)).href);
-  const { chromium } = playwright.chromium ? playwright : playwright.default;
-  return chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true,
-    args: chromiumLaunchArgs() });
+  return (playwright.chromium ? playwright : playwright.default).chromium;
 }
 
-export async function openPage(browser, project, pageName, needsTimeline = true) {
+export function browserSettings(options) {
+  return { gpu: gpuMode(options), loadTimeout: loadTimeoutMilliseconds(options) };
+}
+
+// Opens the first page and settles which graphics backend the run uses. Returns { browser, renderer, page, context, errors, inputs };
+// renderer is null when the page needs no WebGL.
+export async function openFilm(project, pageName, { gpu, loadTimeout, needsTimeline = true, watchInputs }) {
+  const engine = await chromium(project);
+  // Headless Chrome needs no display, and one that does not answer would hang its graphics start-up for good.
+  const { DISPLAY, WAYLAND_DISPLAY, ...env } = process.env;
+  const launch = (extraArguments = []) => engine.launch({ channel: 'chrome', headless: true, chromiumSandbox: true, env,
+    args: [...chromiumLaunchArgs(), ...extraArguments] });
+  const openOn = async (browser, renderer) => {
+    try {
+      return { browser, renderer, ...await openPage(browser, project, pageName, { loadTimeout, needsTimeline, watchInputs }) };
+    } catch (error) {
+      await browser.close();
+      throw error;
+    }
+  };
+  if (gpu === 'on') {
+    const { browser, renderer, attempts } = await launchOnGpu(launch);
+    if (!browser) throw new Error(`--gpu on found no GPU for WebGL (${attempts.join('; ')})`);
+    return openOn(browser, renderer);
+  }
+  const browser = await launch();
+  if (gpu === 'off') return openOn(browser, null);
+
+  let loadedWithoutWebgl = false, warned = false, reportWebgl;
+  const webglRequested = new Promise(resolve => { reportWebgl = resolve; });
+  const onWebgl = () => {
+    if (loadedWithoutWebgl && !warned) {
+      warned = true;
+      console.error('WARNING: the page started WebGL after loading, so it draws in software; rerun with --gpu on');
+    }
+    reportWebgl('webgl');
+  };
+  const softwarePage = openPage(browser, project, pageName, { loadTimeout, needsTimeline, watchInputs, onWebgl });
+  softwarePage.catch(() => {});
+  try {
+    if (await Promise.race([webglRequested, softwarePage]) !== 'webgl') {
+      loadedWithoutWebgl = true;
+      return { browser, renderer: null, ...await softwarePage };
+    }
+    const current = await webglRenderer(browser).catch(() => null);
+    if (isHardware(current)) return { browser, renderer: current, ...await softwarePage };
+    const accelerated = await launchOnGpu(launch);
+    if (accelerated.browser) {
+      await browser.close();
+      return openOn(accelerated.browser, accelerated.renderer);
+    }
+    console.error(`WARNING: no GPU for WebGL (${accelerated.attempts.join('; ')}); this film draws in software, which can be far slower`);
+    return { browser, renderer: current, ...await softwarePage };
+  } catch (error) {
+    await browser.close();
+    throw error;
+  }
+}
+
+function watchForWebgl() {
+  const watch = (prototype, method, isWebgl) => {
+    const original = prototype[method];
+    prototype[method] = function (...given) {
+      if (isWebgl(given[0])) window.__webglRequested();
+      return original.apply(this, given);
+    };
+  };
+  for (const { prototype } of [HTMLCanvasElement, OffscreenCanvas]) watch(prototype, 'getContext', type => /webgl|webgpu/.test(type));
+  // A canvas handed to a worker asks for its context where this page cannot see it.
+  watch(HTMLCanvasElement.prototype, 'transferControlToOffscreen', () => true);
+}
+
+export async function openPage(browser, project, pageName, { needsTimeline = true, loadTimeout = 30000, onWebgl, watchInputs } = {}) {
   const pagePath = resolve(project, pageName);
   if (!existsSync(pagePath)) throw new Error(`page does not exist: ${pagePath}`);
   const context = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, serviceWorkers: 'block' });
   try {
     await context.route(url => !['file:', 'data:'].includes(url.protocol), route => route.abort());
+    if (onWebgl) {
+      await context.exposeBinding('__webglRequested', onWebgl);
+      await context.addInitScript(watchForWebgl);
+    }
+    await context.addInitScript(() => addEventListener('webglcontextlost', () => console.error('the page lost its WebGL context'), true));
+    const inputs = watchInputs && await watchInputs(context);
     const page = await context.newPage(), errors = [];
     page.on('pageerror', error => errors.push(String(error)));
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-    await page.goto(pathToFileURL(pagePath).href);
+    const timedOut = stage => () => {
+      throw new Error(`${stage} within ${loadTimeout / 1000} s; fix the page errors or raise --load-timeout: ${errors.join(' | ') || 'no page errors'}`);
+    };
+    await page.goto(pathToFileURL(pagePath).href, { timeout: loadTimeout }).catch(error => {
+      if (error.name !== 'TimeoutError') throw error;
+      timedOut('the page did not finish loading')();
+    });
     if (needsTimeline) {
       await page.waitForFunction(() => {
         const root = document.querySelector('[data-composition-id]');
         const timeline = window.__timelines?.[root?.dataset.compositionId || 'film'];
         return !!timeline;
-      }, null, { timeout: 30000, polling: 100 }).catch(() => { throw new Error(`timeline never registered: ${errors.join(' | ')}`); });
+      }, null, { timeout: loadTimeout, polling: 100 }).catch(timedOut('the timeline did not register'));
     }
     await page.evaluate(async () => {
       await document.fonts.ready;
       await Promise.all([...document.images].map(image => image.decode().catch(() => {})));
     });
     assertPageHealthy(errors);
-    return { context, page, errors };
+    return { context, page, errors, inputs };
   } catch (error) {
     await context.close();
     throw error;
@@ -109,6 +205,28 @@ export async function seekPage(page, time) {
     window.__timelines[root?.dataset.compositionId || 'film'].seek(time, false);
     await Promise.all([...document.images].map(image => image.decode().catch(() => {})));
   }, time);
+}
+
+// Seeks, then returns the hash of what the DOM paints, or null when it cannot vouch for the frame.
+export async function seekAndSign(page, time) {
+  await seekPage(page, time);
+  return page.evaluate(() => window.__frameSignature());
+}
+
+// Signs every frame in one call to the page, without drawing any.
+export async function signFrames(page, first, last, fps) {
+  return page.evaluate(async ({ first, last, fps }) => {
+    const root = document.querySelector('[data-composition-id]'), timeline = window.__timelines[root?.dataset.compositionId || 'film'], signatures = [];
+    for (let frame = first; frame < last; frame++) {
+      timeline.seek(frame / fps, false);
+      signatures.push(await window.__frameSignature());
+    }
+    return signatures;
+  }, { first, last, fps });
+}
+
+export async function installSignature(page) {
+  await page.evaluate(installFrameSignature);
 }
 
 export async function pageDuration(page) {

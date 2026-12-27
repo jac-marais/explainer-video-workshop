@@ -114,6 +114,33 @@ class BuildDataTest(unittest.TestCase):
         for key, onset in estimated["caption_onsets"].items():
             self.assertEqual(onset, estimated["cues"][key])
 
+    def test_fps_moves_each_scene_as_a_block_onto_a_whole_frame(self):
+        audio = self.tmp / "audio"
+        audio.mkdir()
+        (audio / "cues.json").write_text(json.dumps([{"scene": "s01", "cue": "Rain falls", "start": 0.11, "end": 0.3},
+                                                     {"scene": "s02", "cue": "warms the sea", "start": 2.65, "end": 3}]))
+        captions = [{"scene_id": "s01", "sentence_id": "s01-01", "start": 0.12, "end": 2.44, "text": "Rain falls."},
+                    {"scene_id": "s02", "sentence_id": "s02-01", "start": 2.44, "end": 4, "text": "The sun warms the sea."}]
+        (audio / "captions.json").write_text(json.dumps(captions))
+        (audio / "timing.json").write_text(json.dumps({"duration": 4, "sentences": [{"scene_id": "s01", "id": "s01-01", "start": 0.11, "end": 2.4},
+                                                                                     {"scene_id": "s02", "id": "s02-01", "start": 2.44, "end": 4}]}))
+        arguments = ("--script", "script.md", "--project", "project", "--audio", "audio")
+        self.assertEqual(run(self.tmp, *arguments).returncode, 0)
+        self.assertEqual(film(self.project)["captions"], captions, "without --fps the measured times stay")
+        r = run(self.tmp, *arguments, "--fps", "10")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        data = film(self.project)
+        self.assertAlmostEqual(data["cues"]["s01|Rain falls"], 0.1)
+        self.assertAlmostEqual(data["cues"]["s02|warms the sea"], 2.61)
+        self.assertAlmostEqual(data["caption_onsets"]["s01|s01-01"], 0.11)
+        self.assertEqual(data["captions"][1]["start"], 2.4)
+        self.assertEqual(data["captions"][0]["end"], 2.4, "a caption ends when the next scene's caption starts")
+        self.assertEqual(data["duration"], 4)
+        for wrong in (("--estimate", "--language", "en", "--fps", "10"), ("--audio", "audio", "--fps", "0")):
+            r = run(self.tmp, "--script", "script.md", "--project", "project", *wrong)
+            self.assertEqual(r.returncode, 2)
+            self.assertIn("--fps needs", r.stderr)
+
     def test_missing_caption_metadata_does_not_invent_an_onset(self):
         from build_data import caption_onsets
         self.assertEqual(caption_onsets([]), {})

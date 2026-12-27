@@ -3,7 +3,7 @@
 
   check_film.py FILM.mp4 [--timing timing.json] [--captions captions.json] [--narration WAV]
                 [--holds S-E,...] [--tail S] [--uncaptioned ID,...] [--caption-band x,y,w,h] [--sheet OUT_DIR]
-                [--pacing measured|fast]
+                [--pacing measured|fast] [--cache DIR]
 
 Checks: container, codecs, size, fps, pix_fmt and a full decode; colour tags set and equal in the
 MP4 `colr` box and the H.264 bitstream; dual-mono stereo AAC (left minus right at least 30 dB below
@@ -21,11 +21,18 @@ with every measurement.
 --caption-band uses encoded pixels: scale every coordinate with resolution; the 4K starter band is
 240,1740,3360,240. Brand zones come from templates/composition/README.md#caption-layout.
 
+One ffmpeg pass decodes the film for every check, always from the exact file given. --cache DIR keeps the narration
+master's loudness and silences under the master's content hash; nothing about the film is ever read from it.
+
 Tags cannot show which matrix the pixels were encoded with; check a known brand colour for that.
-Needs ffmpeg/ffprobe and the standard library; --sheet also needs Pillow.
+Needs ffmpeg/ffprobe and the standard library; --sheet also needs Pillow, and NumPy speeds up the pixel comparisons.
 """
-import argparse, json, math, mmap, re, subprocess, sys
+import argparse, hashlib, json, math, mmap, os, re, subprocess, sys, tempfile, uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import measure_motion  # noqa: E402
 
 TARGET_LUFS, LUFS_TOL, MAX_TP = -16.0, 1.0, -1.0
 EDGE = 1  # frames of slack at hold and duration edges
@@ -39,15 +46,14 @@ def run(cmd, check=True, text=True):
     return r
 
 
+def input_arguments(path):
+    """ffmpeg's arguments for reading a media file or a .ffconcat list of segments."""
+    return [*(["-f", "concat", "-safe", "0"] if Path(path).suffix == ".ffconcat" else []), "-i", str(path)]
+
+
 def probe(path):
-    out = run(["ffprobe", "-v", "error", "-count_packets", "-show_streams", "-show_format", "-of", "json", str(path)]).stdout
+    out = run(["ffprobe", "-v", "error", "-count_packets", "-show_streams", "-show_format", "-of", "json", *input_arguments(path)]).stdout
     return json.loads(out)
-
-
-def run_motion_gate(film, caption_band):
-    return subprocess.call([sys.executable, str(Path(__file__).with_name("measure_motion.py")),
-                            str(film), "--caption-band", caption_band],
-                           stdin=subprocess.DEVNULL)
 
 
 def stream(info, kind):
@@ -59,29 +65,56 @@ def rate(s):
     return int(n) / int(d)
 
 
+LOUDNESS = "ebur128=peak=true:framelog=verbose"
+SILENCES = "silencedetect=n=-50dB:d=0.15"
+
+
+def parse_loudness(log):
+    """Integrated LUFS and true peak (dBTP) from an ebur128 summary."""
+    summary = log[log.rfind("Summary:"):]
+    integrated = float(re.search(r"I:\s+(-?[\d.]+|-inf) LUFS", summary)[1])
+    peak = float(re.search(r"Peak:\s+(-?[\d.]+|-inf) dBFS", summary)[1])
+    return integrated, peak
+
+
+def parse_silences(log):
+    return [float(x) for x in re.findall(r"silence_(?:start|end): (-?[\d.]+)", log)]
+
+
+def measure_channel(path, *filters, channel=0):
+    return run(["ffmpeg", "-nostats", "-hide_banner", "-i", str(path), "-vn", "-af",
+                ",".join([f"pan=mono|c0=c{channel}", *filters]), "-f", "null", "-"]).stderr
+
+
 def loudness(path, channel=0):
     """Integrated LUFS and true peak (dBTP) of one channel."""
-    err = run(["ffmpeg", "-nostats", "-hide_banner", "-i", str(path), "-vn", "-af",
-               f"pan=mono|c0=c{channel},ebur128=peak=true", "-f", "null", "-"]).stderr
-    tail = err[err.rfind("Summary:"):]
-    i = float(re.search(r"I:\s+(-?[\d.]+|-inf) LUFS", tail)[1])
-    tp = float(re.search(r"Peak:\s+(-?[\d.]+|-inf) dBFS", tail)[1])
-    return i, tp
+    return parse_loudness(measure_channel(path, LOUDNESS, channel=channel))
 
 
-def channel_difference(path):
-    """RMS level (dBFS) of left minus right, and of the left channel; the first is -inf for identical channels."""
-    def rms(pan):
-        err = run(["ffmpeg", "-nostats", "-hide_banner", "-i", str(path), "-vn", "-af",
-                   f"pan=mono|c0={pan},astats=measure_overall=RMS_level:measure_perchannel=none", "-f", "null", "-"]).stderr
-        return float(re.findall(r"RMS level dB:\s+(-?[\d.]+|-inf)", err)[-1])
-    return rms("c0-c1"), rms("c0")
+def file_hash(path):
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def silences(path, channel=0):
-    err = run(["ffmpeg", "-nostats", "-hide_banner", "-i", str(path), "-vn", "-af",
-               f"pan=mono|c0=c{channel},silencedetect=n=-50dB:d=0.15", "-f", "null", "-"]).stderr
-    return [float(x) for x in re.findall(r"silence_(?:start|end): (-?[\d.]+)", err)]
+def store(path, content):
+    """Write a cache file so that a reader sees all of it or none."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    temporary.write_bytes(content)
+    os.replace(temporary, path)
+
+
+def measure_sound(path, cache=None):
+    """Loudness, true peak and silence edges of a narration file, kept in cache under the file's content hash."""
+    kept = cache and Path(cache) / f"sound-{file_hash(path)}.json"
+    if kept and kept.exists():
+        return json.loads(kept.read_text())
+    log = measure_channel(path, LOUDNESS, SILENCES)
+    integrated, peak = parse_loudness(log)
+    measured = {"integrated_lufs": integrated, "true_peak_dbtp": peak, "silences": parse_silences(log)}
+    if kept:
+        store(kept, json.dumps(measured).encode())
+    return measured
 
 
 def silence_edges(master, film, end, fps):
@@ -109,23 +142,6 @@ def colr_box(path):
 H264_CODES = {"bt709": 1, "unknown": 2, "bt470bg": 5, "smpte170m": 6, "bt2020nc": 9, "bt2020": 9}
 
 
-def video_scan(path, picture_h):
-    """One decode pass: decode errors, black stretches, and frozen stretches of the picture above the captions."""
-    err = run(["ffmpeg", "-nostats", "-hide_banner", "-loglevel", "level+info", "-i", str(path), "-an", "-filter_complex",
-               "[0:v]split[a][b];"
-               # A frame counts as black only when every pixel is dark, so line art on black is not black.
-               "[a]blackdetect=d=0.1:pic_th=1.0:pix_th=0.10[ao];"
-               # Caption changes would otherwise end every freeze, hiding a picture that holds for a whole paragraph.
-               # The -60 dB floor (about 0.26 luma levels) is above the 0.01-0.08 level refresh that x264 keyframes add to a still picture.
-               f"[b]crop=iw:{picture_h}:0:0,freezedetect=n=-60dB:d=1[bo]",
-               "-map", "[ao]", "-f", "null", "-", "-map", "[bo]", "-f", "null", "-"], check=False).stderr
-    errors = [l for l in err.splitlines() if re.search(r"\[(error|fatal|panic)\]", l)]
-    black = [(float(a), float(b)) for a, b in re.findall(r"black_start:([\d.]+) black_end:([\d.]+)", err)]
-    starts = [float(x) for x in re.findall(r"freeze_start: ([\d.]+)", err)]
-    ends = [float(x) for x in re.findall(r"freeze_end: ([\d.]+)", err)]
-    return errors, black, list(zip(starts, ends + [None] * (len(starts) - len(ends))))
-
-
 def outside(span, holds, fps):
     """Longest part of span that lies outside every hold."""
     a, b = span
@@ -136,20 +152,68 @@ def outside(span, holds, fps):
     return max((y - x for x, y in pieces), default=0.0)
 
 
-def select_frames(path, frames, vf, pix_fmt, size):
-    """Raw frames for the given frame numbers, in one decode pass, keyed by frame number."""
-    want = sorted(set(frames))
+def frame_choice(frames):
+    """An ffmpeg select expression that keeps the given frame numbers."""
+    # A balanced sum, because ffmpeg's expression parser runs out of depth on a long flat chain.
+    if len(frames) == 1:
+        return f"eq(n,{frames[0]})"
+    return f"({frame_choice(frames[:len(frames) // 2])}+{frame_choice(frames[len(frames) // 2:])})"
 
-    def any_of(ns):
-        # A balanced sum, because ffmpeg's expression parser runs out of depth on a long flat chain.
-        return f"eq(n,{ns[0]})" if len(ns) == 1 else f"({any_of(ns[:len(ns) // 2])}+{any_of(ns[len(ns) // 2:])})"
-    sel = any_of(want)
-    raw = run(["ffmpeg", "-v", "error", "-i", str(path), "-an", "-vf", f"select='{sel}',{vf}", "-fps_mode", "passthrough",
-               "-f", "rawvideo", "-pix_fmt", pix_fmt, "-"], text=False).stdout
-    got = [raw[k * size:(k + 1) * size] for k in range(len(raw) // size)]
-    if len(got) != len(want):
-        sys.exit(f"asked for {len(want)} frames, decoded {len(got)}")
-    return dict(zip(want, got))
+
+def scan_film(path, band, band_frames=(), sheet_frames=(), channels=0):
+    """Decode the film once for every check. band is the caption band (x, y, w, h); channels is the audio channel count."""
+    x, picture_h, w, h = band
+    band_frames, sheet_frames = sorted(set(band_frames)), sorted(set(sheet_frames))
+    video = {
+        # A frame counts as black only when every pixel is dark, so line art on black is not black.
+        "black": "blackdetect=d=0.1:pic_th=1.0:pix_th=0.10",
+        # Caption changes would otherwise end every freeze, hiding a picture that holds for a whole paragraph.
+        # The -60 dB floor (about 0.26 luma levels) is above the 0.01-0.08 level refresh that x264 keyframes add to a still picture.
+        "freeze": f"crop=iw:{picture_h}:0:0,freezedetect=n=-60dB:d=1",
+    }
+    pictures = {"motion": (measure_motion.motion_filter(band), "gray", measure_motion.PIXELS)}
+    if band_frames:
+        pictures["band"] = (f"select='{frame_choice(band_frames)}',crop={w}:{h}:{x}:{picture_h}", "gray", w * h)
+    if sheet_frames:
+        pictures["sheet"] = (f"select='{frame_choice(sheet_frames)}',scale={SHEET_W}:{SHEET_H}:flags=area", "rgb24", SHEET_W * SHEET_H * 3)
+    audio = {}
+    if channels:
+        audio["channel"] = f"pan=mono|c0=c0,{LOUDNESS},{SILENCES},astats@signal=measure_overall=RMS_level:measure_perchannel=none"
+    if channels == 2:
+        audio["difference"] = "pan=mono|c0=c0-c1,astats@difference=measure_overall=RMS_level:measure_perchannel=none"
+    chains = video | {name: chain for name, (chain, _, _) in pictures.items()}
+    graph = [f"[0:v]split={len(chains)}" + "".join(f"[{name}_in]" for name in chains)]
+    if audio:
+        graph.append(f"[0:a]asplit={len(audio)}" + "".join(f"[{name}_in]" for name in audio))
+    graph += [f"[{name}_in]{chain}[{name}]" for name, chain in (chains | audio).items()]
+    with tempfile.TemporaryDirectory() as folder:
+        command = ["ffmpeg", "-nostats", "-hide_banner", "-loglevel", "level+info", "-i", str(path), "-filter_complex", ";".join(graph)]
+        for name in video | audio:
+            command += ["-map", f"[{name}]", "-f", "null", "-"]
+        for name, (_, pix_fmt, _) in pictures.items():
+            command += ["-map", f"[{name}]", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", pix_fmt, str(Path(folder) / name)]
+        log = run(command).stderr
+        raw = {name: (Path(folder) / name).read_bytes() for name in pictures}
+
+    def numbered(name, frames):
+        size = pictures[name][2] if frames else 1
+        images = [raw[name][k:k + size] for k in range(0, len(raw[name]), size)] if frames else []
+        if len(images) != len(frames):
+            sys.exit(f"asked for {len(frames)} frames, decoded {len(images)}")
+        return dict(zip(frames, images))
+
+    def rms(name):
+        return float(re.findall(rf"astats@{name} .*RMS level dB:\s+(-?[\d.]+|-inf)", log)[-1])
+    starts = [float(x) for x in re.findall(r"freeze_start: ([\d.]+)", log)]
+    ends = [float(x) for x in re.findall(r"freeze_end: ([\d.]+)", log)]
+    return {
+        "errors": [line for line in log.splitlines() if re.search(r"\[(error|fatal|panic)\]", line)],
+        "black": [(float(a), float(b)) for a, b in re.findall(r"black_start:([\d.]+) black_end:([\d.]+)", log)],
+        "frozen": list(zip(starts, ends + [None] * (len(starts) - len(ends)))),
+        "motion": raw["motion"], "band": numbered("band", band_frames), "sheet": numbered("sheet", sheet_frames),
+        "loudness": parse_loudness(log) if channels else None, "silences": parse_silences(log),
+        "channel_rms": rms("signal") if channels else None, "difference_rms": rms("difference") if channels == 2 else None,
+    }
 
 
 DARK = bytes(range(161))
@@ -160,27 +224,33 @@ def bright(b):
 
 
 def diff(a, b):
-    return sum(abs(p - q) for p, q in zip(a[::3], b[::3])) / (len(a) / 3)
+    left, right = a[::3], b[::3]
+    try:
+        import numpy
+    except ImportError:
+        return sum(abs(p - q) for p, q in zip(left, right)) / (len(a) / 3)
+    left, right = (numpy.frombuffer(side, numpy.uint8).astype(numpy.int16) for side in (left, right))
+    return int(numpy.abs(left - right).sum(dtype=numpy.int64)) / (len(a) / 3)
 
 
-def caption_checks(path, cues, fps, nframes, crop):
-    """For each cue: visible mid-cue, and the band changes within one frame of its start and its end."""
+def caption_plan(cues, fps, nframes):
+    """Each cue with its first and last frame and whether its end shows, and every band frame its checks need."""
     def f(t):
         return min(max(round(t * fps), 0), nframes - 1)
-    plan = []
+    plan, need = [], []
     for k, c in enumerate(cues):
         s, e = f(c["start"]), f(c["end"])
         nxt = cues[k + 1]["start"] if k + 1 < len(cues) else None
         ends_alone = nxt is None or nxt - c["end"] > 6 / fps
         plan.append((c, s, e, ends_alone))
-    need = []
-    for _, s, e, alone in plan:
         need += [(s + e) // 2, s - 4, s - 2, s + 1, s + 3]
-        if alone:
+        if ends_alone:
             need += [e - 4, e - 2, e + 1, e + 3]
-    x, y, w, h = crop
-    img = select_frames(path, [min(max(n, 0), nframes - 1) for n in need], f"crop={w}:{h}:{x}:{y}", "gray", w * h)
+    return plan, [min(max(n, 0), nframes - 1) for n in need]
 
+
+def caption_checks(plan, img, nframes):
+    """For each cue: visible mid-cue, and the band changes within one frame of its start and its end."""
     def g(n):
         return img[min(max(n, 0), nframes - 1)]
 
@@ -211,13 +281,18 @@ def caption_checks(path, cues, fps, nframes, crop):
     return rows, fails
 
 
-def contact_sheets(path, timing, fps, nframes, out_dir):
+SHEET_W, SHEET_H = 640, 360
+
+
+def sheet_frame_numbers(timing, fps, nframes):
+    return [min(max(math.floor((s["end"] - 0.1) * fps), 0), nframes - 1) for s in timing["sentences"]]
+
+
+def contact_sheets(path, timing, frames, raw, fps, out_dir):
     from PIL import Image, ImageDraw, ImageFont
-    W, H, COLS, LABEL = 640, 360, 3, 30
+    W, H, COLS, LABEL = SHEET_W, SHEET_H, 3, 30
     font = ImageFont.load_default(size=22)
     sents = timing["sentences"]
-    frames = [min(max(math.floor((s["end"] - 0.1) * fps), 0), nframes - 1) for s in sents]
-    raw = select_frames(path, frames, f"scale={W}:{H}:flags=area", "rgb24", W * H * 3)
     img = {n: Image.frombytes("RGB", (W, H), b) for n, b in raw.items()}
     titles = {sc["id"]: sc.get("title", "") for sc in timing.get("scenes", [])}
     written = []
@@ -253,6 +328,7 @@ def main():
     ap.add_argument("--caption-band", default="120,870,1680,120", help="x,y,w,h in encoded pixels; default covers the starter caption zone at 1080p; scale all four values for other resolutions (4K: 240,1740,3360,240)")
     ap.add_argument("--uncaptioned", default="", help="cue ids the film shows without burnt-in captions, such as title cards, id,id")
     ap.add_argument("--pacing", choices=("measured", "fast"), default="measured", help="the brief's pacing; fast makes a failed motion gate a failure")
+    ap.add_argument("--cache", type=Path, help="keep the narration master's measurements in this folder, under its content hash")
     a = ap.parse_args()
     if a.sheet and not a.timing:
         ap.error("--sheet needs --timing")
@@ -297,7 +373,22 @@ def main():
         sps = tuple(H264_CODES.get(t, -1) for t in tags) + (0,)
         need(box == sps, f"colour tags disagree: colr box (primaries, transfer, matrix, full) {box}, bitstream {tags} range {frame.get('color_range')}")
 
-    errors, black, frozen = video_scan(a.film, int(a.caption_band.split(",")[1]))
+    try:
+        band = measure_motion.parse_caption_band(a.caption_band)
+    except ValueError as error:
+        sys.exit(str(error))
+    if band[0] + band[2] > v["width"] or band[1] + band[3] > v["height"]:
+        sys.exit(f"--caption-band {a.caption_band!r} exceeds video frame {v['width']}x{v['height']}")
+    timing = json.loads(a.timing.read_text()) if a.sheet else None
+    sheet_frames = sheet_frame_numbers(timing, fps, nframes) if a.sheet else []
+    skip = set(filter(None, a.uncaptioned.split(",")))
+    cues = sorted((c for c in json.loads(a.captions.read_text()) if c.get("id") not in skip), key=lambda c: c["start"]) if a.captions else []
+    plan, band_frames = caption_plan(cues, fps, nframes)
+    with ThreadPoolExecutor(1) as pool:
+        narration = pool.submit(measure_sound, a.narration, a.cache) if a.narration else None
+        scan = scan_film(a.film, band, band_frames, sheet_frames, au["channels"] if au else 0)
+        narration = narration and narration.result()
+    errors, black, frozen = scan["errors"], scan["black"], scan["frozen"]
     rep["decode_errors"] = errors[:20]
     need(not errors, f"{len(errors)} decode errors, first: {errors[:1]}")
     expect_n = round(dur * fps)
@@ -322,11 +413,11 @@ def main():
         need(au["codec_name"] == "aac" and au["channels"] == 2 and au["sample_rate"] == "48000",
              f"audio {au['codec_name']} {au['channels']} ch {au['sample_rate']} Hz, want AAC stereo 48 kHz")
         if au["channels"] == 2:
-            d, signal = channel_difference(a.film)
+            d, signal = scan["difference_rms"], scan["channel_rms"]
             rep["audio"].update(left_minus_right_rms_db=d, channel_rms_db=signal)
             # The native AAC encoder's noise substitution makes identical inputs differ slightly on sibilants.
             need(d <= signal - 30, f"channels differ (left minus right RMS {d} dB against {signal} dB), want dual mono")
-        i, tp = loudness(a.film)
+        i, tp = scan["loudness"]
         rep["audio"].update(integrated_lufs=i, true_peak_dbtp=tp)
         need(abs(i - TARGET_LUFS) <= LUFS_TOL, f"integrated loudness {i} LUFS, want {TARGET_LUFS} +/- {LUFS_TOL}")
         need(tp <= MAX_TP, f"true peak {tp} dBTP, want <= {MAX_TP}")
@@ -334,7 +425,7 @@ def main():
 
     if a.narration:
         nd = float(run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(a.narration)]).stdout)
-        ni, ntp = loudness(a.narration)
+        ni, ntp = narration["integrated_lufs"], narration["true_peak_dbtp"]
         rep["narration"] = {"path": str(a.narration.resolve()), "duration": nd, "integrated_lufs": ni, "true_peak_dbtp": ntp}
         need(dur >= nd - EDGE / fps, f"film {dur:.3f}s is shorter than the narration {nd:.3f}s")
         if a.tail is not None:
@@ -343,22 +434,24 @@ def main():
             delta = rep["audio"]["integrated_lufs"] - ni
             rep["narration"]["loudness_delta_lu"] = round(delta, 2)
             need(abs(delta) <= 0.5, f"film audio is {delta:+.2f} LU from the narration master")
-            rep["narration"]["silence_edges"], fail = silence_edges(silences(a.narration), silences(a.film), nd - 0.1, fps)
+            rep["narration"]["silence_edges"], fail = silence_edges(narration["silences"], scan["silences"], nd - 0.1, fps)
             need(fail is None, fail)
 
     if a.captions:
-        skip = set(filter(None, a.uncaptioned.split(",")))
-        cues = sorted((c for c in json.loads(a.captions.read_text()) if c.get("id") not in skip), key=lambda c: c["start"])
-        crop = tuple(map(int, a.caption_band.split(",")))
-        rep["captions"], cfails = caption_checks(a.film, cues, fps, nframes, crop)
+        rep["captions"], cfails = caption_checks(plan, scan["band"], nframes)
         fails += cfails
 
     if a.sheet:
         a.sheet.mkdir(parents=True, exist_ok=True)
-        timing = json.loads(a.timing.read_text())
-        rep["sheets"] = contact_sheets(a.film, timing, fps, nframes, a.sheet)
+        rep["sheets"] = contact_sheets(a.film, timing, sheet_frames, scan["sheet"], fps, a.sheet)
 
-    motion = run_motion_gate(a.film, a.caption_band)
+    try:
+        if errors:
+            raise ValueError("the film has decode errors")
+        motion = 0 if measure_motion.report_motion(measure_motion.split_samples(scan["motion"], dur), dur, measure_motion.parser().parse_args([str(a.film)])) else 1
+    except ValueError as error:
+        print(f"motion input error: {error}", file=sys.stderr)
+        motion = 2
     rep["motion_gate"] = {"pacing": a.pacing, "exit": motion}
     if motion == 2 or (motion and a.pacing == "fast"):
         fails.append("motion gate failed; see motion metrics above")

@@ -11,6 +11,25 @@ This note lists where a three.js scene can get models, HDRIs and textures withou
 - Run `scripts/assets/check_asset.py` on every model, image and archive before a scene loads it.
 - Record each file in the run's `assets-manifest.md` with its pinned source URL, licence, author, credit text and SHA-256.
 
+## Local asset library
+
+`local/asset-library/` holds 3D work that later films can use again. Git ignores it.
+
+```text
+local/asset-library/
+  INDEX.json    one entry per asset: path, what it is, source, licence, SHA-256, preview
+  README.md     what the library holds and how its entries are named
+  models/       .glb, .gltf and .blend files
+  generators/   procedural scripts
+  materials/    PBR materials, decals and HDRIs
+  scenes/       scene and lighting rigs
+  previews/     one picture per asset
+```
+
+- Read `INDEX.json` before you model, generate or download a reusable asset.
+- When a run makes something reusable, copy it into its folder, put a picture in `previews/`, and add its entry to `INDEX.json`. Hold `flock .index.lock` while you edit the index, because other runs may be writing too.
+- Never commit a binary or a private asset.
+
 ## Sources
 
 | Source | Use for | Licence | How to fetch |

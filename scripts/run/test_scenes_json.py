@@ -84,7 +84,7 @@ class ScenesJsonTests(unittest.TestCase):
         args = argparse.Namespace(script=self.script, scenes=self.output, key_script=None,
                                   language="en", key_language=None, start="narrate")
         with patch.object(make_film, "split_sentences", side_effect=lambda texts: [[part["text"] for part in split(text)] for _, text in texts]):
-            make_film.validate_inputs(args)
+            make_film.validate_inputs(args, timing=None)
 
     def test_invalid_script_does_not_overwrite_existing_output(self):
         cases = (("# Empty\n", "script has no scenes"),

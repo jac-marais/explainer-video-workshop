@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { argumentsFor, stillTimes, launchBrowser, openPage, pageDuration, seekPage, assertPageHealthy } from './seek-browser.mjs';
+import { BROWSER_OPTIONS, argumentsFor, browserSettings, stillTimes, openFilm, pageDuration, seekPage, assertPageHealthy } from './seek-browser.mjs';
 
 const usage = `Audit the text geometry of hold frames in a paused composition before rendering.
   node scripts/film/audit_frames.mjs --project DIR [--page FILE] --timing FILE [--caption-band X,Y,W,H]
@@ -18,7 +18,7 @@ Checks, in composition pixels from the [data-composition-id] root's screen-space
   overlap  two text boxes intersect by more than 1 px in both directions, unless either is inside [data-layout-allow-overlap].
 Every check applies at every pacing. templates/composition/motion-modules/stage.js owns the text size floor.
 Prints one line per finding and exits 1 on any finding or page error.
-See seek-browser.mjs for browser setup, page selection and capture guards.`;
+See seek-browser.mjs for browser setup, page selection, GPU choice and capture guards.`;
 
 const CLIP_TOLERANCE = 0.5, CAPTION_TOLERANCE = 0.5, OVERLAP_TOLERANCE = 1;
 
@@ -44,7 +44,7 @@ export function validCaptionRect(rect, display = 'block') {
 }
 
 export function auditPlan(argv) {
-  const { options, positional, project } = argumentsFor(argv, ['--project', '--page', '--timing', '--caption-band', '--every']);
+  const { options, positional, project } = argumentsFor(argv, [...BROWSER_OPTIONS, '--timing', '--caption-band', '--every']);
   const hasTiming = '--timing' in options;
   const hasCaptionBand = '--caption-band' in options;
   const hasEvery = '--every' in options;
@@ -55,6 +55,7 @@ export function auditPlan(argv) {
   return {
     project,
     page: options['--page'] || process.env.PAGE || 'index.html',
+    browser: browserSettings(options),
     timingPath: hasTiming ? resolve(options['--timing']) : null,
     times,
     everyTo: hasEvery ? Number(options['--every'][2]) : null,
@@ -266,9 +267,8 @@ async function main() {
   if (process.argv.includes('--help')) { console.log(usage); return; }
   const plan = auditPlan(process.argv.slice(2));
   const timing = plan.timingPath && JSON.parse(readFileSync(plan.timingPath, 'utf8'));
-  const browser = await launchBrowser(plan.project);
+  const { browser, page, errors } = await openFilm(plan.project, plan.page, plan.browser);
   try {
-    const { page, errors } = await openPage(browser, plan.project, plan.page);
     const duration = await pageDuration(page);
     const samples = timing ? sampleTimesFromTiming(timing, duration) : plan.times.map(time => ({ time }));
     if (samples.some(sample => sample.time > duration) || (plan.everyTo !== null && plan.everyTo > duration)) {

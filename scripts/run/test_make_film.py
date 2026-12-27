@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,7 +27,7 @@ class RunnerTests(unittest.TestCase):
         (self.root / "index.html").write_text('<div data-duration="1"></div>')
         self.audio = self.root / "audio"
         self.audio.mkdir()
-        (self.audio / "timing.json").write_text('{"duration": 2}')
+        (self.audio / "timing.json").write_text('{"duration": 2, "sentences": [{"id": "s01-01", "scene_id": "s01", "start": 0.2, "end": 1.8}]}')
         (self.audio / "audio-checks.json").write_text('{"ok": true, "flags": [], "fallback_words": []}')
         self.argv = ["make_film.py", "--script", str(self.script), "--scenes", str(self.scenes), "--project", str(self.root),
                      "--hf", "/tmp/invented-hf", "--out", str(self.root / "film.mp4"), "--voice", "test-voice", "--language", "fr"]
@@ -274,14 +275,18 @@ class RunnerTests(unittest.TestCase):
                 film.main()
                 self.assertTrue(execute.called)
 
+    @staticmethod
+    def write_segments(command, heavy=False):
+        """Stand in for render-seek.mjs, which writes its segments and their list."""
+        if any(str(item).endswith("render-seek.mjs") for item in command):
+            Path(command[-1]).parent.mkdir()
+            Path(command[-1]).write_text("ffconcat version 1.0\n")
+
     def test_seek_renderer_runs_render_seek_and_skip_render_without_hf(self):
         no_hf = [item for item in self.argv if item not in ("--hf", "/tmp/invented-hf")]
-        silent = self.root / "film.silent.mp4"
-        def write_silent(command, heavy=False):
-            if any(str(item).endswith("render-seek.mjs") for item in command):
-                silent.write_bytes(b"silent-mp4")
+        silent = self.root / "film.silent"
         with patch.object(sys, "argv", no_hf + ["--renderer", "seek", "--from", "render", "--fps", "24", "--tail", "1.5"]), \
-                patch.object(film, "execute", side_effect=write_silent) as execute:
+                patch.object(film, "execute", side_effect=self.write_segments) as execute:
             film.main()
         calls = execute.call_args_list
         self.assertEqual(len(calls), 3)
@@ -293,9 +298,9 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(seek_cmd[seek_cmd.index("--project") + 1], str(self.root))
         self.assertEqual(seek_cmd[seek_cmd.index("--page") + 1], "index.html")
         self.assertEqual(seek_cmd[seek_cmd.index("--fps") + 1], "24.0")
-        self.assertEqual(seek_cmd[-1], str(silent))
+        self.assertEqual(seek_cmd[-1], str(silent / "film.ffconcat"))
         self.assertEqual(mux_cmd[1], str(film.SCRIPTS / "film/render.py"))
-        self.assertEqual(mux_cmd[mux_cmd.index("--skip-render") + 1], str(silent))
+        self.assertEqual(mux_cmd[mux_cmd.index("--skip-render") + 1], str(silent / "film.ffconcat"))
         self.assertEqual(mux_cmd[mux_cmd.index("--out") + 1], str(self.root / "film.mp4"))
         self.assertEqual(mux_cmd[mux_cmd.index("--narration") + 1], str((self.audio / "narration.wav").resolve()))
         self.assertEqual(mux_cmd[mux_cmd.index("--expect-seconds") + 1], "3.5")
@@ -304,24 +309,27 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse(silent.exists())
 
     def test_seek_renderer_ignores_hf_and_handles_out_naming(self):
-        for name, expected_silent in (("film.v2.mp4", "film.v2.silent.mp4"), ("film", "film.silent.mp4")):
+        for name, expected_silent in (("film.v2.mp4", "film.v2.silent"), ("film", "film.silent")):
             out = self.root / name
             argv = [str(out) if item == str(self.root / "film.mp4") else item for item in self.argv]
             with self.subTest(out=name), patch.object(sys, "argv", argv + ["--renderer", "seek", "--from", "render", "--to", "render"]), \
-                    patch.object(film, "execute") as execute:
+                    patch.object(film, "execute", side_effect=self.write_segments) as execute:
                 film.main()
             seek_cmd = [str(item) for item in execute.call_args_list[0].args[0]]
             mux_cmd = [str(item) for item in execute.call_args_list[1].args[0]]
-            self.assertEqual(seek_cmd[-1], str(self.root / expected_silent))
-            self.assertEqual(mux_cmd[mux_cmd.index("--skip-render") + 1], str(self.root / expected_silent))
+            self.assertEqual(seek_cmd[-1], str(self.root / expected_silent / "film.ffconcat"))
+            self.assertEqual(mux_cmd[mux_cmd.index("--skip-render") + 1], str(self.root / expected_silent / "film.ffconcat"))
             self.assertNotIn("--hf", mux_cmd)
 
     def test_seek_renderer_with_mix_checks_mix_then_muxes_it(self):
         no_hf = [item for item in self.argv if item not in ("--hf", "/tmp/invented-hf")]
         mix = self.root / "mix.wav"
         mix.write_bytes(b"")
+        def run(command, heavy=False):
+            self.mix_check()(command)
+            self.write_segments(command)
         with patch.object(sys, "argv", no_hf + ["--renderer", "seek", "--from", "render", "--mix", str(mix)]), \
-                patch.object(film, "execute", side_effect=self.mix_check()) as execute:
+                patch.object(film, "execute", side_effect=run) as execute:
             film.main()
         calls = [[str(item) for item in call.args[0]] for call in execute.call_args_list]
         self.assertEqual(len(calls), 4)
@@ -332,7 +340,7 @@ class RunnerTests(unittest.TestCase):
 
     def test_seek_renderer_failure_and_existing_output_guards(self):
         no_hf = [item for item in self.argv if item not in ("--hf", "/tmp/invented-hf")]
-        silent = self.root / "film.silent.mp4"
+        silent = self.root / "film.silent"
         def fail_seek(command, heavy=False):
             raise subprocess.CalledProcessError(1, command)
         with patch.object(sys, "argv", no_hf + ["--renderer", "seek", "--from", "render"]), \
@@ -343,7 +351,7 @@ class RunnerTests(unittest.TestCase):
 
         def fail_mux(command, heavy=False):
             if any(str(item).endswith("render-seek.mjs") for item in command):
-                silent.write_bytes(b"silent-mp4")
+                self.write_segments(command)
             elif any(str(item).endswith("render.py") for item in command):
                 raise subprocess.CalledProcessError(1, command)
         with patch.object(sys, "argv", no_hf + ["--renderer", "seek", "--from", "render"]), \
@@ -353,11 +361,11 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue(silent.exists())
         with patch.object(sys, "argv", no_hf + ["--renderer", "seek", "--from", "render"]), \
                 patch.object(film, "execute") as execute:
-            with self.assertRaisesRegex(ValueError, r"film\.silent\.mp4 exists"):
+            with self.assertRaisesRegex(ValueError, r"film\.silent exists"):
                 film.main()
             execute.assert_not_called()
 
-        # A leftover .silent.mp4 must not block non-render seek runs or HyperFrames renders.
+        # A leftover .silent folder must not block non-render seek runs or HyperFrames renders.
         for argv in (no_hf + ["--renderer", "seek", "--from", "check"],
                      no_hf + ["--renderer", "seek", "--to", "data"],
                      self.argv + ["--renderer", "hyperframes", "--from", "render"]):
@@ -366,7 +374,7 @@ class RunnerTests(unittest.TestCase):
                 film.main()
                 self.assertTrue(execute.called)
 
-        silent.unlink()
+        shutil.rmtree(silent)
         (self.root / "film.mp4").write_bytes(b"existing")
         with patch.object(sys, "argv", no_hf + ["--renderer", "seek", "--from", "render"]), \
                 patch.object(film, "execute") as execute:
@@ -387,6 +395,59 @@ class RunnerTests(unittest.TestCase):
         ):
             with self.subTest(extra=extra):
                 self.assert_parser_error(no_hf + extra, expected)
+
+    def test_seek_options_reach_the_seek_renderer_only(self):
+        extra = ["--renderer", "seek", "--from", "render", "--to", "render", "--gpu", "on", "--encoder", "auto", "--workers", "1", "--load-timeout", "90"]
+        seek, _ = [[str(item) for item in call.args[0]] for call in self.invoke(extra, self.write_segments)]
+        for name, value in (("--gpu", "on"), ("--encoder", "auto"), ("--workers", "1"), ("--load-timeout", "90.0")):
+            self.assertEqual(seek[seek.index(name) + 1], value)
+        self.assert_parser_error(self.argv + ["--gpu", "on"], "--gpu needs --renderer seek")
+
+    def test_the_seek_steps_share_a_cache_beside_the_film_unless_told_otherwise(self):
+        seek, mine = ["--renderer", "seek", "--from", "render"], self.root / "mine"
+        for extra, expected in (([], self.root / ".film-cache"), (["--cache", str(mine)], mine), (["--no-cache"], None)):
+            with self.subTest(extra=extra):
+                calls = [[str(item) for item in call.args[0]] for call in self.invoke([*seek, *extra], self.write_segments)]
+                self.assertEqual([call[call.index("--cache") + 1] if "--cache" in call else None for call in calls], [expected and str(expected)] * 3)
+        self.assertFalse(any("--cache" in call.args[0] for call in self.invoke(["--from", "render"])))
+        self.assert_parser_error(self.argv + ["--cache", str(mine)], "--cache needs --renderer seek")
+        self.assert_parser_error(self.argv + ["--renderer", "seek", "--cache", str(mine), "--no-cache"], "choose --cache or --no-cache")
+
+    def test_a_draft_skips_the_check_and_cannot_pass_for_the_film(self):
+        seek, draft, finished = ["--renderer", "seek", "--from", "render"], self.root / "film.draft.mp4", self.root / "film.mp4"
+        draft.write_bytes(b"an older draft")
+        finished.write_bytes(b"the finished film")
+        calls = [[str(item) for item in call.args[0]] for call in self.invoke([*seek, "--draft"], self.write_segments)]
+        self.assertEqual([Path(call[1]).name for call in calls], ["render-seek.mjs", "render.py"])
+        self.assertEqual(calls[1][calls[1].index("--out") + 1], str(draft))
+        self.assertFalse(draft.exists(), "render.py writes only new files, so the older draft goes first")
+        self.assertEqual(finished.read_bytes(), b"the finished film")
+        finished.unlink()
+        names = [Path(str(call.args[0][1])).name for call in self.invoke(seek, self.write_segments)]
+        self.assertEqual(names[-1], "check_film.py", "a run without --draft always checks")
+        for extra, message in ((["--renderer", "seek", "--from", "check", "--draft"], "--draft needs the render step"),
+                               (["--renderer", "seek", "--to", "data", "--draft"], "--draft needs the render step"),
+                               (["--draft"], "--draft needs --renderer seek"),
+                               (["--renderer", "seek", "--from", "check", "--out", str(draft)], "must not end in .draft.mp4")):
+            with self.subTest(extra=extra):
+                self.assert_parser_error(self.argv + extra, message)
+
+    def test_a_picture_restart_checks_the_script_without_splitting_sentences(self):
+        for step, splits in (("render", 0), ("check", 0), ("data", 1), ("narrate", 1)):
+            with self.subTest(step=step):
+                film.split_sentences.reset_mock()
+                self.invoke(["--from", step])
+                self.assertEqual(film.split_sentences.call_count, splits)
+        self.scenes.write_text('[{"id":"s01", "narration":["A small seed rests", "in the soil."]}]')
+        self.invoke(["--from", "render"])
+        self.scenes.write_text('[{"id":"s01", "narration":"A small leaf rests in the soil."}]')
+        with self.assertRaisesRegex(ValueError, "must match"):
+            self.invoke(["--from", "render"])
+
+    def test_a_picture_restart_needs_every_sentence_cue_timed(self):
+        (self.audio / "timing.json").write_text('{"duration": 2, "sentences": []}')
+        with self.assertRaisesRegex(ValueError, "missing sentence s01-01"):
+            self.invoke(["--from", "render"])
 
     def test_execute_wraps_command_without_a_shell(self):
         with patch.object(film.subprocess, "run") as run:
