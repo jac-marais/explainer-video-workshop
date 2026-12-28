@@ -7,7 +7,7 @@ names the same lock runs at once and keeps its ancestor's limits.
 Queue: the waiter with the highest effective priority goes next, and the earliest wins a tie. Effective priority is the
 weight plus one point for every two minutes waited, so heavier newcomers cannot hold back a light command forever. A
 running command is never interrupted. On Linux, a suspended waiter is passed over until it resumes.
-Weight: flags override environment variables; within each, a weight overrides a priority. The command receives its
+Weight: --weight, --priority, HEAVY_WEIGHT, HEAVY_PRIORITY, or normal, in that order. The command receives its
 weight in HEAVY_WEIGHT, so a --has-higher-waiter call inside it compares with that weight.
 CPU and disk priority: nice 15, and the idle I/O class (ionice -c 3) on Linux.
 CPUs, where the OS supports affinity: half of the available CPUs, at most 8, on hosts with 4 or more.
@@ -57,8 +57,8 @@ def parse_arguments():
     parser = argparse.ArgumentParser(
         prog="heavy", usage="scripts/run/heavy [OPTION ...] COMMAND [ARG ...]", description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
-    parser.add_argument("--priority", metavar="NAME", help=f"{names}; default: HEAVY_PRIORITY, then normal")
-    parser.add_argument("--weight", metavar="NUMBER", help="any positive number; default: HEAVY_WEIGHT")
+    parser.add_argument("--priority", metavar="NAME", help=names)
+    parser.add_argument("--weight", metavar="NUMBER", help="any positive number")
     parser.add_argument("--label", metavar="TEXT", help="name to show in --status; default: the command's file name")
     query = parser.add_mutually_exclusive_group()
     query.add_argument("--status", action="store_true", help=(
