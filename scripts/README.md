@@ -39,7 +39,13 @@ The JavaScript browser tools share [seek-browser.mjs](film/seek-browser.mjs), wh
 - Use `scenes_json.py --script SCRIPT.md --out SCENES.json` to create narration input from an authored script. Its help owns the fields and the fresh-take mark.
 - Use `receipts.py` through [M1 and M5](../templates/production-prompt.md) for receipt tables.
 - `runlog.py` prices sessions and appends timed phase rows to `run-state.md`.
-- `heavy COMMAND ARG...` serializes expensive work across projects and terminals under one per-user lock, at low priority. Wrap every render, encode, Blender run, standalone mix and headless browser capture (`stills.mjs`, `audit_frames.mjs`, `render-seek.mjs` and custom capture scripts) with `scripts/run/heavy`. Nested calls inherit the ancestor's lock, so child commands must finish before the ancestor exits. Keep the lock file while commands are active. `scripts/run/heavy --help` owns the lock path, priority, CPU share, thread defaults and their overrides; the [source](run/heavy) owns waiting and lock release.
+- `heavy COMMAND ARG...` runs expensive work one command at a time across projects and terminals, at low CPU and disk priority. Wrap every render, encode, Blender run, standalone mix and headless browser capture (`stills.mjs`, `audit_frames.mjs`, `render-seek.mjs` and custom capture scripts) with `scripts/run/heavy`. Wrap a batch per item, so that a higher-priority command can run between items:
+
+  ```sh
+  for scene in s01 s02 s03; do scripts/run/heavy --priority low ./draw_scene.sh "$scene"; done
+  ```
+
+  If a batch must stay one command, for example because it loads a model once, let it call `scripts/run/heavy --has-higher-waiter` between items; when there is one, exit and requeue the rest. Nested calls inherit the ancestor's lock, so child commands must finish before the ancestor exits. Keep the lock file and the `.queue` folder beside it while commands are active. `scripts/run/heavy --help` owns the lock path, queue order, weights, CPU and disk priority, CPU share, thread defaults and their overrides; the [source](run/heavy) owns waiting and lock release.
 - Use [make_film.py](run/make_film.py) through [One command per language](#one-command-per-language) for builds, repairs and mixes. Its help and source own input checks, renderer selection, step execution and failure guards. [The production milestones](../templates/production-prompt.md) supply visual work and playback review.
 
 ## Sentence cues and translations
