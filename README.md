@@ -87,7 +87,7 @@ scripts/run/py -c 'import stanza; stanza.download("en", processors="tokenize", p
 ```
 
 - Render-only Linux setups omit voice models and eSpeak, and `setup_check.sh` runs render-only checks by default on Linux. Copy the narration WAV, timing, words, captions, and cues before restarting at `--from data`.
-- Heavy jobs serialize through `scripts/run/heavy` with one per-user lock and low priority on both platforms.
+- Heavy jobs take turns through [`scripts/run/heavy`](scripts/README.md#run) on both platforms.
 - Build as a normal user because Chrome refuses to start as root with its sandbox enabled, and run builds outside restricted agent sandboxes that block priority changes or Chrome launch.
 
 </details>

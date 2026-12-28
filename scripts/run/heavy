@@ -1,25 +1,39 @@
 #!/usr/bin/env python3
-"""Run a command under one per-user lock, at low priority, on a share of the CPUs, with thread-pool caps.
+"""Run a command when its turn comes, at low CPU and disk priority, on a share of the CPUs, with thread-pool caps.
 
-usage: scripts/run/heavy COMMAND [ARG ...]
-
-Lock: ~/.cache/heavy-compute.lock, or the path in HEAVY_COMPUTE_LOCK. Commands take turns holding it. A nested call
-whose HEAVY_COMPUTE_LOCK_HELD names the same lock runs at once and keeps its ancestor's limits.
-Priority: nice 15, and the idle I/O class (ionice -c 3) on Linux.
+Lock: one exclusive flock per user, on ~/.cache/heavy-compute.lock or the path in HEAVY_COMPUTE_LOCK. A program that
+takes this flock itself also takes turns, but has no place in the queue. A nested call whose HEAVY_COMPUTE_LOCK_HELD
+names the same lock runs at once and keeps its ancestor's limits.
+Queue: the waiter with the highest effective priority goes next, and the earliest wins a tie. Effective priority is the
+weight plus one point for every two minutes waited, so heavier newcomers cannot hold back a light command forever. A
+running command is never interrupted. On Linux, a suspended waiter is passed over until it resumes.
+Weight: --weight, --priority, HEAVY_WEIGHT, HEAVY_PRIORITY, or normal, in that order. The command receives its
+weight in HEAVY_WEIGHT, so a --has-higher-waiter call inside it compares with that weight.
+CPU and disk priority: nice 15, and the idle I/O class (ionice -c 3) on Linux.
 CPUs, where the OS supports affinity: half of the available CPUs, at most 8, on hosts with 4 or more.
-HEAVY_CPU_AFFINITY (a list such as 0-3,8) or HEAVY_CPU_COUNT replaces that share; an invalid value stops the run.
+HEAVY_CPU_AFFINITY (a list such as 0-3,8) or HEAVY_CPU_COUNT replaces that share.
 Threads: each variable in THREAD_DEFAULTS is 4 unless already set. FFMPEG_THREADS and BLENDER_THREADS take effect only
 where a command passes them on, as the Blender route in methods/renderer-traps.md does.
+An invalid weight, priority or CPU setting exits 2 without running the command.
 """
+import argparse
+import contextlib
 import fcntl
+import json
+import math
 import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
 
 DEFAULT_NICE = 15
+PRIORITY_WEIGHTS = {"low": 10, "normal": 50, "high": 100, "urgent": 200}
+AGING_POINTS_PER_SECOND = 1 / 120
+QUEUE_POLL_SECONDS = 0.5
 THREAD_DEFAULTS = {
     "OMP_NUM_THREADS": "4",
     "OPENBLAS_NUM_THREADS": "4",
@@ -36,6 +50,64 @@ THREAD_DEFAULTS = {
 def lock_path():
     override = os.environ.get("HEAVY_COMPUTE_LOCK", "").strip()
     return Path(override).expanduser() if override else Path.home() / ".cache" / "heavy-compute.lock"
+
+
+def parse_arguments():
+    names = ", ".join(f"{name}={weight}" for name, weight in PRIORITY_WEIGHTS.items())
+    parser = argparse.ArgumentParser(
+        prog="heavy", usage="scripts/run/heavy [OPTION ...] COMMAND [ARG ...]", description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
+    parser.add_argument("--priority", metavar="NAME", help=names)
+    parser.add_argument("--weight", metavar="NUMBER", help="any positive number")
+    parser.add_argument("--label", metavar="TEXT", help="name to show in --status; default: the command's file name")
+    query = parser.add_mutually_exclusive_group()
+    query.add_argument("--status", action="store_true", help=(
+        "print the lock holder and the waiters, next first, as JSON; a holder that did not use this tool is null"))
+    query.add_argument("--has-higher-waiter", action="store_true", help=(
+        "exit 0 if a waiter has a higher weight than this call, ignoring time waited, or 1 if none has"))
+    parser.add_argument("command", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
+    arguments = parser.parse_args()
+    if arguments.command[:1] == ["--"]:
+        del arguments.command[0]
+    if arguments.status or arguments.has_higher_waiter:
+        if arguments.command:
+            parser.error("--status and --has-higher-waiter take no command")
+    elif not arguments.command:
+        parser.print_help()
+        sys.exit(2)
+    return arguments
+
+
+def parse_weight(text):
+    try:
+        weight = float(text)
+    except ValueError:
+        weight = math.nan
+    if not (math.isfinite(weight) and weight > 0):
+        raise ValueError("is not a positive number")
+    return weight
+
+
+def parse_priority(text):
+    if text not in PRIORITY_WEIGHTS:
+        raise ValueError(f"is not one of {', '.join(PRIORITY_WEIGHTS)}")
+    return PRIORITY_WEIGHTS[text]
+
+
+def resolve_weight(arguments):
+    environment = {name: os.environ.get(name, "").strip() or None for name in ("HEAVY_WEIGHT", "HEAVY_PRIORITY")}
+    for source, text, parse in (
+        ("--weight", arguments.weight, parse_weight),
+        ("--priority", arguments.priority, parse_priority),
+        ("HEAVY_WEIGHT", environment["HEAVY_WEIGHT"], parse_weight),
+        ("HEAVY_PRIORITY", environment["HEAVY_PRIORITY"], parse_priority),
+    ):
+        if text is not None:
+            try:
+                return parse(text)
+            except ValueError as exc:
+                raise ValueError(f"{source}={text} {exc}") from None
+    return PRIORITY_WEIGHTS["normal"]
 
 
 def parse_cpu_list(spec):
@@ -75,6 +147,140 @@ def lower_priority(cpus):
         os.environ.setdefault(key, value)
 
 
+def write_locked_record(queue_directory, record):
+    """Write the record to its own file and return its path and open file, which holds the lock that marks it live."""
+    queue_directory.mkdir(parents=True, exist_ok=True)
+    path = queue_directory / f"{os.getpid()}-{time.monotonic_ns()}.json"
+    partial_path = path.with_suffix(".partial")
+    file = partial_path.open("w")
+    # A scan deletes unlocked records, so the file must be locked before it gets its .json name.
+    fcntl.flock(file, fcntl.LOCK_EX)
+    json.dump(record, file)
+    file.flush()
+    partial_path.rename(path)
+    return path, file
+
+
+def read_live_records(queue_directory):
+    """Return the records whose processes still hold them locked, and delete the others."""
+    records = []
+    for path in queue_directory.glob("*.json"):
+        try:
+            file = path.open()
+        except FileNotFoundError:
+            continue
+        with file:
+            try:
+                # Two scans can share this lock, so neither mistakes the other for a live process.
+                fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                records.append(json.load(file))
+            else:
+                path.unlink(missing_ok=True)
+    return records
+
+
+def is_suspended(process_id):
+    try:
+        return Path(f"/proc/{process_id}/stat").read_bytes().rpartition(b")")[2].split()[0] in (b"T", b"t")
+    except OSError:
+        return False
+
+
+def effective_priority(ticket, now):
+    return ticket["weight"] + AGING_POINTS_PER_SECOND * (now - ticket["enqueued_at"])
+
+
+def queue_order(ticket):
+    # All tickets age at one rate, so scoring them at time zero gives every process the same lasting order.
+    return -effective_priority(ticket, 0), ticket["enqueued_at"], ticket["pid"]
+
+
+def read_waiting_tickets(queue_directory):
+    waiting = [record for record in read_live_records(queue_directory)
+               if "running_since" not in record and not is_suspended(record["pid"])]
+    return sorted(waiting, key=queue_order)
+
+
+def is_outranked(queue_directory, ticket):
+    return any(queue_order(other) < queue_order(ticket) for other in read_waiting_tickets(queue_directory))
+
+
+@contextlib.contextmanager
+def queued(queue_directory, ticket):
+    ticket_path = None
+
+    def remove_ticket_and_terminate(signal_number, _frame):
+        if ticket_path:
+            ticket_path.unlink(missing_ok=True)
+        signal.signal(signal_number, signal.SIG_DFL)
+        os.kill(os.getpid(), signal_number)
+
+    previous_handler = signal.getsignal(signal.SIGTERM)
+    if previous_handler is not signal.SIG_IGN:
+        signal.signal(signal.SIGTERM, remove_ticket_and_terminate)
+    ticket_path, ticket_file = write_locked_record(queue_directory, ticket)
+    try:
+        with ticket_file:
+            yield
+    finally:
+        ticket_path.unlink(missing_ok=True)
+        signal.signal(signal.SIGTERM, previous_handler)
+
+
+def take_turn(lock, queue_directory, ticket):
+    """Return with the lock held, once no waiter outranks the ticket."""
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        pass
+    else:
+        if not is_outranked(queue_directory, ticket):
+            return
+        fcntl.flock(lock, fcntl.LOCK_UN)
+    print(f"heavy: waiting for {lock.name}", file=sys.stderr, flush=True)
+    with queued(queue_directory, ticket):
+        while True:
+            if not is_outranked(queue_directory, ticket):
+                # The front waiter blocks in the kernel, level with programs that take the flock directly.
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                # A heavier waiter can arrive during that wait.
+                if not is_outranked(queue_directory, ticket):
+                    return
+                fcntl.flock(lock, fcntl.LOCK_UN)
+            time.sleep(QUEUE_POLL_SECONDS)
+
+
+def is_lock_held(path):
+    try:
+        lock = path.open()
+    except FileNotFoundError:
+        return False
+    with lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
+def describe_queue(path, queue_directory):
+    held = is_lock_held(path)
+    running = [record for record in read_live_records(queue_directory) if "running_since" in record]
+    waiting = read_waiting_tickets(queue_directory)
+    now = time.monotonic()
+    holders = [{"pid": record["pid"], "label": record["label"], "weight": record["weight"],
+                "running_seconds": round(now - record["running_since"], 1)} for record in running]
+    return {
+        "lock": str(path),
+        "held": held,
+        "holder": holders[0] if held and holders else None,
+        "waiting": [{"pid": ticket["pid"], "label": ticket["label"], "weight": ticket["weight"],
+                     "effective_priority": round(effective_priority(ticket, now), 2),
+                     "waited_seconds": round(now - ticket["enqueued_at"], 1)} for ticket in waiting],
+    }
+
+
 def execute(command):
     try:
         os.execvp(command[0], command)
@@ -84,32 +290,37 @@ def execute(command):
 
 
 def main():
-    command = sys.argv[1:]
-    if command[:1] == ["--"]:
-        command = command[1:]
-    if not command or command == ["--help"]:
-        print(__doc__.strip())
-        return 0 if command else 2
+    arguments = parse_arguments()
+    command = arguments.command
     path = lock_path()
-    if os.environ.get("HEAVY_COMPUTE_LOCK_HELD") == str(path):
-        return execute(command)
+    queue_directory = Path(f"{path}.queue")
     try:
+        weight = resolve_weight(arguments)
+        if arguments.status:
+            print(json.dumps(describe_queue(path, queue_directory), indent=2))
+            return 0
+        if arguments.has_higher_waiter:
+            return 0 if any(ticket["weight"] > weight for ticket in read_waiting_tickets(queue_directory)) else 1
+        if os.environ.get("HEAVY_COMPUTE_LOCK_HELD") == str(path):
+            return execute(command)
         cpus = target_cpus(os.sched_getaffinity(0)) if hasattr(os, "sched_setaffinity") else None
     except ValueError as exc:
         print(f"heavy: {exc}", file=sys.stderr)
         return 2
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print(f"heavy: waiting for {path}", file=sys.stderr, flush=True)
-            fcntl.flock(lock, fcntl.LOCK_EX)
-        lower_priority(cpus)
-        # The command inherits the lock so a crash releases it without a stale lock file.
-        os.set_inheritable(lock.fileno(), True)
-        os.environ["HEAVY_COMPUTE_LOCK_HELD"] = str(path)
-        return execute(command)
+        ticket = {"pid": os.getpid(), "label": arguments.label or Path(command[0]).name, "weight": weight,
+                  "enqueued_at": time.monotonic()}
+        take_turn(lock, queue_directory, ticket)
+        _, holder_file = write_locked_record(queue_directory, {**ticket, "running_since": time.monotonic()})
+        with holder_file:
+            lower_priority(cpus)
+            # The command inherits both locks, so a crash releases them and leaves no stale state.
+            for inherited_file in (lock, holder_file):
+                os.set_inheritable(inherited_file.fileno(), True)
+            os.environ["HEAVY_COMPUTE_LOCK_HELD"] = str(path)
+            os.environ["HEAVY_WEIGHT"] = str(weight)
+            return execute(command)
 
 
 if __name__ == "__main__":
